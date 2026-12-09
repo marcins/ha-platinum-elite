@@ -1,12 +1,12 @@
 {
   "domain": "platinum_elite",
   "name": "Platinum Elite",
-  "codeowners": [],
+  "codeowners": ["@marcins"],
   "config_flow": true,
-  "documentation": "https://github.com/OWNER/platinum-elite",
+  "documentation": "https://github.com/marcins/ha-platinum-elite",
   "integration_type": "hub",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/OWNER/platinum-elite/issues",
+  "issue_tracker": "https://github.com/marcins/ha-platinum-elite/issues",
   "loggers": ["custom_components.platinum_elite", "aiomqtt"],
   "requirements": ["aiomqtt>=2.5.1", "pycognito>=2024.5.1"],
   "version": "0.1.0"

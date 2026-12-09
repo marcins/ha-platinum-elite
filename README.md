@@ -15,7 +15,7 @@ The integration is cloud-only. It talks to the Platinum Elite controller through
 Install through HACS as a custom repository:
 
 1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/OWNER/platinum-elite` with category **Integration**.
+2. Add `https://github.com/marcins/ha-platinum-elite` with category **Integration**.
 3. Install **Platinum Elite** and restart Home Assistant.
 
 ## Pairing
