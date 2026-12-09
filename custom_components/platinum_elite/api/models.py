@@ -170,7 +170,9 @@ class AirCon:
 
     @property
     def has_fault(self) -> bool:
-        return self.error_code > 0 or self.alarm or not self.is_available
+        # Unit faults only. Gateway dropouts (isAvailable false) are reported
+        # separately, because they are usually brief and recover on their own.
+        return self.error_code > 0 or self.alarm
 
 
 @dataclass(frozen=True, slots=True)

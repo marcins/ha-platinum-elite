@@ -87,6 +87,9 @@
       "ac_fault": {
         "name": "Air conditioner fault"
       },
+      "ac_connection": {
+        "name": "Air conditioner connection"
+      },
       "system_fault": {
         "name": "Damper system fault"
       },

@@ -122,7 +122,10 @@ def test_ac_limits_per_mode() -> None:
 def test_ac_fault_flags() -> None:
     assert AirCon.from_reported({"errorCode": 3}).has_fault
     assert AirCon.from_reported({"alarm": True}).has_fault
-    assert AirCon.from_reported({"isAvailable": False}).has_fault
+    # A gateway dropout is not a unit fault; it shows on the connection sensor.
+    unreachable = AirCon.from_reported({"isAvailable": False})
+    assert not unreachable.has_fault
+    assert not unreachable.is_available
     assert not AirCon.from_reported({}).has_fault
 
 

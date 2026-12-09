@@ -57,6 +57,15 @@ SYSTEM_SENSORS: tuple[SystemBinarySensorDescription, ...] = (
             "error_message": d.ac.error_msg,
         },
     ),
+    # The controller reaches the AC through a Modbus (Intesis) gateway; this
+    # drops out briefly now and then, which the app shows as INTESIS_FAULT.
+    SystemBinarySensorDescription(
+        key="ac_connection",
+        translation_key="ac_connection",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.ac.is_available,
+    ),
     SystemBinarySensorDescription(
         key="system_fault",
         translation_key="system_fault",

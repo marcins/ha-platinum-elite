@@ -379,6 +379,32 @@ async def test_partial_updates_change_state(
     assert hass.states.get(entity_id(hass, "select", "favourite")).state == "unknown"
 
 
+async def test_gateway_dropout_is_not_a_fault(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
+) -> None:
+    """An Intesis dropout shows on the connection sensor, not as an AC fault."""
+    conn = await setup(hass, mock_entry)
+    connection = entity_id(hass, "binary_sensor", "ac_connection")
+    fault = entity_id(hass, "binary_sensor", "ac_fault")
+    assert hass.states.get(connection).state == "on"
+
+    # The sequence the tablet reported live: unreachable, then back ~11 s later.
+    conn.push("ac", {"isAvailable": False})
+    await hass.async_block_till_done()
+    assert hass.states.get(connection).state == "off"
+    assert hass.states.get(fault).state == "off"
+
+    conn.push("ac", {"fanSpeed": 1, "isAvailable": True})
+    await hass.async_block_till_done()
+    assert hass.states.get(connection).state == "on"
+
+    conn.push("ac", {"errorCode": 7, "errorMsg": "Outdoor unit"})
+    await hass.async_block_till_done()
+    state = hass.states.get(fault)
+    assert state.state == "on"
+    assert state.attributes["error_code"] == 7
+
+
 async def test_availability(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
 ) -> None:
