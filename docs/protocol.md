@@ -339,6 +339,7 @@ Recorded while operating the official app (watch log, Dec 2026):
 - **No-op commands:** a zone `isOn` desired that matches the current state gets no `reported` delta back.
 - **Setpoint:** `ac` → `{"setPoint": 23}` is confirmed live (sent from the HA integration). The tablet reports it back within about 0.1 s.
 - **Policy propagation:** `/auth` returns `{"principal": <identityId>, "policyName": "pair_policy"}` both before and after pairing. For about a minute after pairing, publishing to the tablet's `$aws/...` topics gets the connection dropped. After that it works. The policy is probably scoped per identity on the server.
+- **Credential expiry:** an established MQTT connection outlives the temporary identity-pool credentials (normally 1 h) used to sign the WebSocket URL. A connection opened at 13:39 was still receiving updates, and still sending commands that were applied within 0.2 s, after 14:45. The credentials only matter when connecting, so there's no need to reconnect proactively. Only a dropped connection needs a fresh login.
 
 Still open:
 
