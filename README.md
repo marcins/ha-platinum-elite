@@ -41,3 +41,7 @@ Then open http://localhost:8123.
 ## Disclaimer
 
 This project is not affiliated with the manufacturer.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
