@@ -89,6 +89,13 @@ ZONE_SENSORS: tuple[ZoneBinarySensorDescription, ...] = (
         value_fn=lambda z: z.low_battery,
         applies_fn=lambda z: z.has_rf_sensor,
     ),
+    # The controller picks a relief (spill) zone on its own to protect the
+    # ducting; this shows which zone it is currently dumping air into.
+    ZoneBinarySensorDescription(
+        key="relief_active",
+        translation_key="zone_relief_active",
+        value_fn=lambda z: z.is_relief_active,
+    ),
 )
 
 

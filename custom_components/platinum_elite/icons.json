@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "zone_relief_active": {
+        "default": "mdi:weather-windy-variant",
+        "state": {
+          "on": "mdi:weather-windy"
+        }
+      }
+    }
+  }
+}

@@ -98,6 +98,9 @@
       },
       "zone_battery_low": {
         "name": "Battery low"
+      },
+      "zone_relief_active": {
+        "name": "Relief active"
       }
     },
     "select": {

@@ -134,6 +134,15 @@ async def test_setup_entities(
     battery = hass.states.get(entity_id(hass, "binary_sensor", "zone_1_battery_low"))
     assert battery is not None
     assert battery.state == "off"
+    # The fixture has zone 0 as the active relief zone.
+    relief = {
+        zid: hass.states.get(
+            entity_id(hass, "binary_sensor", f"zone_{zid}_relief_active")
+        )
+        for zid in range(6)
+    }
+    assert all(state is not None for state in relief.values())
+    assert [zid for zid, state in relief.items() if state.state == "on"] == [0]
 
 
 async def test_devices(

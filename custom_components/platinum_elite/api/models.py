@@ -190,6 +190,7 @@ class Zone:
     has_wired_sensor_error: bool = False
     has_rf_sensor_error: bool = False
     has_low_battery_error: bool = False
+    is_relief_active: bool = False
 
     @classmethod
     def from_reported(cls, data: Mapping[str, Any], zone_id: int | None = None) -> Zone:
@@ -216,6 +217,7 @@ class Zone:
             has_wired_sensor_error=bool(data.get("hasWiredSensorError", False)),
             has_rf_sensor_error=bool(data.get("hasRFSensorError", False)),
             has_low_battery_error=bool(data.get("hasLowBatteryError", False)),
+            is_relief_active=bool(data.get("isReliefActive", False)),
         )
 
     @classmethod
