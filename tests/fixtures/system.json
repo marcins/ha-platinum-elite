@@ -1,0 +1,222 @@
+{
+  "metadata": {
+    "reported": {
+      "connected": {
+        "timestamp": 1796782868
+      },
+      "currentFavourite": {
+        "timestamp": 1796782868
+      },
+      "ductSensorFault": {
+        "timestamp": 1796782868
+      },
+      "ductTemperature": {
+        "timestamp": 1796782868
+      },
+      "errorCode": {
+        "timestamp": 1796782868
+      },
+      "fatalAfterReboot": {
+        "timestamp": 1796782868
+      },
+      "fatalErrorRetryCount": {
+        "timestamp": 1796782868
+      },
+      "favourites": [
+        {
+          "id": {
+            "timestamp": 1796782868
+          },
+          "name": {
+            "timestamp": 1796782868
+          },
+          "selected": {
+            "timestamp": 1796782868
+          }
+        },
+        {
+          "id": {
+            "timestamp": 1796782868
+          },
+          "name": {
+            "timestamp": 1796782868
+          },
+          "selected": {
+            "timestamp": 1796782868
+          }
+        }
+      ],
+      "features": {
+        "favourites": {
+          "timestamp": 1796782868
+        },
+        "scheduledEvents": {
+          "timestamp": 1796782868
+        },
+        "simpleTimer": {
+          "timestamp": 1796782868
+        }
+      },
+      "hasDamper": {
+        "timestamp": 1796782868
+      },
+      "hasError": {
+        "timestamp": 1796782868
+      },
+      "hasModbus": {
+        "timestamp": 1796782868
+      },
+      "hybridMode": {
+        "timestamp": 1796782868
+      },
+      "isChecking": {
+        "timestamp": 1796782868
+      },
+      "isFinishedInitializing": {
+        "timestamp": 1796782868
+      },
+      "isFirstTime": {
+        "timestamp": 1796782868
+      },
+      "isInitializing": {
+        "timestamp": 1796782868
+      },
+      "isInstalling": {
+        "timestamp": 1796782868
+      },
+      "isOn": {
+        "timestamp": 1796782868
+      },
+      "isResetting": {
+        "timestamp": 1796782868
+      },
+      "isRunning": {
+        "timestamp": 1796782868
+      },
+      "isStarting": {
+        "timestamp": 1796782868
+      },
+      "lastConnected": {
+        "timestamp": 1796542882
+      },
+      "lastError": {
+        "timestamp": 1796461750
+      },
+      "lastState": {
+        "timestamp": 1796782868
+      },
+      "safetyOverrideActive": {
+        "timestamp": 1796782868
+      },
+      "safetyOverrideLockoutStartMs": {
+        "timestamp": 1796782868
+      },
+      "serialNumberId": {
+        "timestamp": 1796782868
+      },
+      "simpleTimer": {
+        "autoOffMinutes": {
+          "timestamp": 1796782868
+        },
+        "isActive": {
+          "timestamp": 1796782868
+        },
+        "isAutoOffActive": {
+          "timestamp": 1796782868
+        },
+        "isSimpleTimerActive": {
+          "timestamp": 1796782868
+        },
+        "simpleTimerMinutes": {
+          "timestamp": 1796782868
+        },
+        "timestamp": {
+          "timestamp": 1796782868
+        }
+      },
+      "status": {
+        "timestamp": 1796782868
+      },
+      "systemMode": {
+        "timestamp": 1796782868
+      },
+      "temperature": {
+        "timestamp": 1796782868
+      },
+      "timezone": "Australia/Sydney",
+      "version": {
+        "timestamp": 1796544325
+      },
+      "versionCode": {
+        "timestamp": 1796782868
+      },
+      "versionName": {
+        "timestamp": 1796782868
+      }
+    }
+  },
+  "state": {
+    "reported": {
+      "connected": true,
+      "currentFavourite": 2,
+      "ductSensorFault": false,
+      "ductTemperature": 8.0,
+      "errorCode": 0,
+      "fatalAfterReboot": false,
+      "fatalErrorRetryCount": 0,
+      "favourites": [
+        {
+          "id": 1,
+          "name": "Favourite 1",
+          "selected": false
+        },
+        {
+          "id": 2,
+          "name": "Favourite 2",
+          "selected": true
+        }
+      ],
+      "features": {
+        "favourites": true,
+        "scheduledEvents": true,
+        "simpleTimer": true
+      },
+      "hasDamper": true,
+      "hasError": false,
+      "hasModbus": true,
+      "hybridMode": 4,
+      "isChecking": false,
+      "isFinishedInitializing": false,
+      "isFirstTime": false,
+      "isInitializing": false,
+      "isInstalling": false,
+      "isOn": true,
+      "isResetting": false,
+      "isRunning": true,
+      "isStarting": false,
+      "lastConnected": 1796542882488,
+      "lastError": "getZonesModelAndReliefsLocation To 12345: No Response. ",
+      "lastState": "RUNNING",
+      "safetyOverrideActive": false,
+      "safetyOverrideLockoutStartMs": 0,
+      "serialNumberId": 12345,
+      "simpleTimer": {
+        "autoOffMinutes": 120,
+        "isActive": false,
+        "isAutoOffActive": false,
+        "isSimpleTimerActive": false,
+        "simpleTimerMinutes": 90,
+        "timestamp": 1795519109
+      },
+      "status": "RUNNING",
+      "systemMode": "MODE_FULL",
+      "temperature": 20,
+      "timezone": "Australia/Sydney",
+      "version": "1.63",
+      "versionCode": 124,
+      "versionName": "1.7.1"
+    }
+  },
+  "timestamp": 1796782913,
+  "version": 868897
+}

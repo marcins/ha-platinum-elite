@@ -1,0 +1,13 @@
+{
+  "domain": "platinum_elite",
+  "name": "Platinum Elite",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/OWNER/platinum-elite",
+  "integration_type": "hub",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/OWNER/platinum-elite/issues",
+  "loggers": ["custom_components.platinum_elite", "aiomqtt"],
+  "requirements": ["aiomqtt>=2.5.1", "pycognito>=2024.5.1"],
+  "version": "0.1.0"
+}

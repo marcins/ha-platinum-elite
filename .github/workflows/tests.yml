@@ -1,0 +1,20 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version-file: .python-version
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      # pytest exits with code 5 when no tests are collected; treat as success.
+      - run: uv run pytest || [ $? -eq 5 ]

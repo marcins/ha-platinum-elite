@@ -1,0 +1,200 @@
+{
+  "metadata": {
+    "reported": {
+      "alarm": {
+        "timestamp": 1796544355
+      },
+      "autoMax": {
+        "timestamp": 1796544355
+      },
+      "autoMin": {
+        "timestamp": 1796544355
+      },
+      "availableModes": [
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        }
+      ],
+      "availableSpeeds": [
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        }
+      ],
+      "configuredModes": [
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        }
+      ],
+      "configuredSpeeds": [
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        },
+        {
+          "timestamp": 1796544355
+        }
+      ],
+      "coolingMax": {
+        "timestamp": 1796544355
+      },
+      "coolingMin": {
+        "timestamp": 1796544355
+      },
+      "deviceId": {
+        "timestamp": 1796544355
+      },
+      "errorCode": {
+        "timestamp": 1796544355
+      },
+      "fanSpeed": {
+        "timestamp": 1796711052
+      },
+      "heatingMax": {
+        "timestamp": 1796544355
+      },
+      "heatingMin": {
+        "timestamp": 1796544355
+      },
+      "isAvailable": {
+        "timestamp": 1796780890
+      },
+      "isEnabled": {
+        "timestamp": 1796544355
+      },
+      "isOn": {
+        "timestamp": 1796724389
+      },
+      "mode": {
+        "timestamp": 1796544355
+      },
+      "model": {
+        "timestamp": 1796544355
+      },
+      "name": {
+        "timestamp": 1796544355
+      },
+      "offset": {
+        "timestamp": 1796544355
+      },
+      "referenceTemp": {
+        "timestamp": 1796780890
+      },
+      "referenceZone": {
+        "timestamp": 1796544355
+      },
+      "serialNumberId": {
+        "timestamp": 1796544355
+      },
+      "setPoint": {
+        "timestamp": 1796706402
+      },
+      "systemCoolingMax": {
+        "timestamp": 1796544355
+      },
+      "systemCoolingMin": {
+        "timestamp": 1796544355
+      },
+      "systemHeatingMax": {
+        "timestamp": 1796544355
+      },
+      "systemHeatingMin": {
+        "timestamp": 1796544355
+      }
+    }
+  },
+  "state": {
+    "reported": {
+      "alarm": false,
+      "autoMax": 31,
+      "autoMin": 16,
+      "availableModes": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "availableSpeeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "configuredModes": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "configuredSpeeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "coolingMax": 31,
+      "coolingMin": 16,
+      "deviceId": 2049,
+      "errorCode": 0,
+      "fanSpeed": 1,
+      "heatingMax": 31,
+      "heatingMin": 16,
+      "isAvailable": true,
+      "isEnabled": true,
+      "isOn": true,
+      "mode": 4,
+      "model": "Daikin VRV/Sky",
+      "name": "Air Conditioner",
+      "offset": 0,
+      "referenceTemp": 23,
+      "referenceZone": -2,
+      "serialNumberId": 100,
+      "setPoint": 22,
+      "systemCoolingMax": 31,
+      "systemCoolingMin": 16,
+      "systemHeatingMax": 31,
+      "systemHeatingMin": 16
+    }
+  },
+  "timestamp": 1796782913,
+  "version": 27794
+}

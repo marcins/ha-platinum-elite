@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Create the dev venv with Home Assistant + test tooling.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+uv sync

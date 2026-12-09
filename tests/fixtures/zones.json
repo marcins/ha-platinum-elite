@@ -1,0 +1,616 @@
+{
+  "metadata": {
+    "reported": {
+      "zone-0": {
+        "autoTemperature": {
+          "timestamp": 1796544356
+        },
+        "colorId": {
+          "timestamp": 1796544356
+        },
+        "eePromAddressID": {
+          "timestamp": 1776203273
+        },
+        "errorRetries": {
+          "timestamp": 1796782609
+        },
+        "hasError": {
+          "timestamp": 1796782609
+        },
+        "hasLowBatteryError": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensor": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensorError": {
+          "timestamp": 1796544356
+        },
+        "hasWiredSensor": {
+          "timestamp": 1796544356
+        },
+        "id": {
+          "timestamp": 1796782609
+        },
+        "imageId": {
+          "timestamp": 1796544356
+        },
+        "inError": {
+          "timestamp": 1796782609
+        },
+        "isLoaded": {
+          "timestamp": 1796782609
+        },
+        "isOn": {
+          "timestamp": 1796544356
+        },
+        "isReliefActive": {
+          "timestamp": 1796782549
+        },
+        "isSelectedRelief": {
+          "timestamp": 1796544355
+        },
+        "isSetup": {
+          "timestamp": 1796544356
+        },
+        "manualPosition": {
+          "timestamp": 1796544356
+        },
+        "mode": {
+          "timestamp": 1796544356
+        },
+        "name": {
+          "timestamp": 1796544356
+        },
+        "positionLevel": {
+          "timestamp": 1796782609
+        },
+        "temperature": {
+          "timestamp": 1796779475
+        },
+        "zoneModel": {
+          "timestamp": 1796544357
+        }
+      },
+      "zone-1": {
+        "autoTemperature": {
+          "timestamp": 1796544356
+        },
+        "colorId": {
+          "timestamp": 1796544356
+        },
+        "eePromAddressID": {
+          "timestamp": 1778878473
+        },
+        "errorRetries": {
+          "timestamp": 1796779932
+        },
+        "hasError": {
+          "timestamp": 1796779932
+        },
+        "hasLowBatteryError": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensor": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensorError": {
+          "timestamp": 1796544356
+        },
+        "hasWiredSensor": {
+          "timestamp": 1796544356
+        },
+        "id": {
+          "timestamp": 1796779932
+        },
+        "imageId": {
+          "timestamp": 1796544356
+        },
+        "inError": {
+          "timestamp": 1796779932
+        },
+        "isLoaded": {
+          "timestamp": 1796779932
+        },
+        "isOn": {
+          "timestamp": 1796770473
+        },
+        "isReliefActive": {
+          "timestamp": 1796544357
+        },
+        "isSelectedRelief": {
+          "timestamp": 1796544356
+        },
+        "isSetup": {
+          "timestamp": 1796544356
+        },
+        "manualPosition": {
+          "timestamp": 1796544356
+        },
+        "mode": {
+          "timestamp": 1796544356
+        },
+        "name": {
+          "timestamp": 1796544356
+        },
+        "positionLevel": {
+          "timestamp": 1796724402
+        },
+        "temperature": {
+          "timestamp": 1796779932
+        },
+        "zoneModel": {
+          "timestamp": 1796544357
+        }
+      },
+      "zone-2": {
+        "autoTemperature": {
+          "timestamp": 1796724398
+        },
+        "colorId": {
+          "timestamp": 1796544356
+        },
+        "eePromAddressID": {
+          "timestamp": 1776203273
+        },
+        "errorRetries": {
+          "timestamp": 1796782728
+        },
+        "hasError": {
+          "timestamp": 1796782728
+        },
+        "hasLowBatteryError": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensor": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensorError": {
+          "timestamp": 1796544356
+        },
+        "hasWiredSensor": {
+          "timestamp": 1796544356
+        },
+        "id": {
+          "timestamp": 1796782728
+        },
+        "imageId": {
+          "timestamp": 1796544356
+        },
+        "inError": {
+          "timestamp": 1796782728
+        },
+        "isLoaded": {
+          "timestamp": 1796782728
+        },
+        "isOn": {
+          "timestamp": 1796771863
+        },
+        "isReliefActive": {
+          "timestamp": 1796544357
+        },
+        "isSelectedRelief": {
+          "timestamp": 1796544356
+        },
+        "isSetup": {
+          "timestamp": 1796544356
+        },
+        "manualPosition": {
+          "timestamp": 1796544356
+        },
+        "mode": {
+          "timestamp": 1796544356
+        },
+        "name": {
+          "timestamp": 1796544356
+        },
+        "positionLevel": {
+          "timestamp": 1796771688
+        },
+        "temperature": {
+          "timestamp": 1796782728
+        },
+        "zoneModel": {
+          "timestamp": 1796544357
+        }
+      },
+      "zone-3": {
+        "autoTemperature": {
+          "timestamp": 1796544356
+        },
+        "colorId": {
+          "timestamp": 1796544356
+        },
+        "eePromAddressID": {
+          "timestamp": 1776203273
+        },
+        "errorRetries": {
+          "timestamp": 1796781320
+        },
+        "hasError": {
+          "timestamp": 1796781320
+        },
+        "hasLowBatteryError": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensor": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensorError": {
+          "timestamp": 1796544356
+        },
+        "hasWiredSensor": {
+          "timestamp": 1796544356
+        },
+        "id": {
+          "timestamp": 1796781320
+        },
+        "imageId": {
+          "timestamp": 1796544356
+        },
+        "inError": {
+          "timestamp": 1796781320
+        },
+        "isLoaded": {
+          "timestamp": 1796781320
+        },
+        "isOn": {
+          "timestamp": 1796544356
+        },
+        "isReliefActive": {
+          "timestamp": 1796544357
+        },
+        "isSelectedRelief": {
+          "timestamp": 1796544356
+        },
+        "isSetup": {
+          "timestamp": 1796544356
+        },
+        "manualPosition": {
+          "timestamp": 1796544356
+        },
+        "mode": {
+          "timestamp": 1796544356
+        },
+        "name": {
+          "timestamp": 1796544356
+        },
+        "positionLevel": {
+          "timestamp": 1796772466
+        },
+        "temperature": {
+          "timestamp": 1796781320
+        },
+        "zoneModel": {
+          "timestamp": 1796544357
+        }
+      },
+      "zone-4": {
+        "autoTemperature": {
+          "timestamp": 1796544356
+        },
+        "colorId": {
+          "timestamp": 1796544356
+        },
+        "eePromAddressID": {
+          "timestamp": 1776203273
+        },
+        "errorRetries": {
+          "timestamp": 1796782609
+        },
+        "hasError": {
+          "timestamp": 1796782609
+        },
+        "hasLowBatteryError": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensor": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensorError": {
+          "timestamp": 1796544356
+        },
+        "hasWiredSensor": {
+          "timestamp": 1796544356
+        },
+        "id": {
+          "timestamp": 1796782609
+        },
+        "imageId": {
+          "timestamp": 1796544356
+        },
+        "inError": {
+          "timestamp": 1796782609
+        },
+        "isLoaded": {
+          "timestamp": 1796782609
+        },
+        "isOn": {
+          "timestamp": 1796576515
+        },
+        "isReliefActive": {
+          "timestamp": 1796544357
+        },
+        "isSelectedRelief": {
+          "timestamp": 1796544356
+        },
+        "isSetup": {
+          "timestamp": 1796544356
+        },
+        "manualPosition": {
+          "timestamp": 1796544356
+        },
+        "mode": {
+          "timestamp": 1796544356
+        },
+        "name": {
+          "timestamp": 1796544356
+        },
+        "positionLevel": {
+          "timestamp": 1796724433
+        },
+        "temperature": {
+          "timestamp": 1796782609
+        },
+        "zoneModel": {
+          "timestamp": 1796544357
+        }
+      },
+      "zone-5": {
+        "autoTemperature": {
+          "timestamp": 1796710741
+        },
+        "colorId": {
+          "timestamp": 1796544356
+        },
+        "eePromAddressID": {
+          "timestamp": 1776203273
+        },
+        "errorRetries": {
+          "timestamp": 1796782677
+        },
+        "hasError": {
+          "timestamp": 1796782677
+        },
+        "hasLowBatteryError": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensor": {
+          "timestamp": 1796544356
+        },
+        "hasRFSensorError": {
+          "timestamp": 1796544356
+        },
+        "hasWiredSensor": {
+          "timestamp": 1796544356
+        },
+        "id": {
+          "timestamp": 1796782677
+        },
+        "imageId": {
+          "timestamp": 1796544356
+        },
+        "inError": {
+          "timestamp": 1796782677
+        },
+        "isLoaded": {
+          "timestamp": 1796782677
+        },
+        "isOn": {
+          "timestamp": 1796706395
+        },
+        "isReliefActive": {
+          "timestamp": 1796544357
+        },
+        "isSelectedRelief": {
+          "timestamp": 1796544356
+        },
+        "isSetup": {
+          "timestamp": 1796544356
+        },
+        "manualPosition": {
+          "timestamp": 1796544356
+        },
+        "mode": {
+          "timestamp": 1796544356
+        },
+        "name": {
+          "timestamp": 1796544356
+        },
+        "positionLevel": {
+          "timestamp": 1796782677
+        },
+        "temperature": {
+          "timestamp": 1796782524
+        },
+        "zoneModel": {
+          "timestamp": 1796544357
+        }
+      },
+      "zoneIds": [
+        {
+          "timestamp": 1796544356
+        },
+        {
+          "timestamp": 1796544356
+        },
+        {
+          "timestamp": 1796544356
+        },
+        {
+          "timestamp": 1796544356
+        },
+        {
+          "timestamp": 1796544356
+        },
+        {
+          "timestamp": 1796544356
+        }
+      ]
+    }
+  },
+  "state": {
+    "reported": {
+      "zone-0": {
+        "autoTemperature": 22,
+        "colorId": 4,
+        "eePromAddressID": 1549,
+        "errorRetries": 0,
+        "hasError": false,
+        "hasLowBatteryError": false,
+        "hasRFSensor": true,
+        "hasRFSensorError": false,
+        "hasWiredSensor": false,
+        "id": 0,
+        "imageId": 17,
+        "inError": false,
+        "isLoaded": true,
+        "isOn": false,
+        "isReliefActive": true,
+        "isSelectedRelief": true,
+        "isSetup": true,
+        "manualPosition": 0,
+        "mode": true,
+        "name": "Zone 0",
+        "positionLevel": 10,
+        "temperature": 21.0,
+        "zoneModel": 3
+      },
+      "zone-1": {
+        "autoTemperature": 22,
+        "colorId": 0,
+        "eePromAddressID": 1633,
+        "errorRetries": 0,
+        "hasError": false,
+        "hasLowBatteryError": false,
+        "hasRFSensor": true,
+        "hasRFSensorError": false,
+        "hasWiredSensor": false,
+        "id": 1,
+        "imageId": 12,
+        "inError": false,
+        "isLoaded": true,
+        "isOn": true,
+        "isReliefActive": false,
+        "isSelectedRelief": false,
+        "isSetup": true,
+        "manualPosition": 0,
+        "mode": true,
+        "name": "Zone 1",
+        "positionLevel": 0,
+        "temperature": 22.0,
+        "zoneModel": 2
+      },
+      "zone-2": {
+        "autoTemperature": 21,
+        "colorId": 11,
+        "eePromAddressID": 1566,
+        "errorRetries": 0,
+        "hasError": false,
+        "hasLowBatteryError": false,
+        "hasRFSensor": true,
+        "hasRFSensorError": false,
+        "hasWiredSensor": false,
+        "id": 2,
+        "imageId": 8,
+        "inError": false,
+        "isLoaded": true,
+        "isOn": false,
+        "isReliefActive": false,
+        "isSelectedRelief": false,
+        "isSetup": true,
+        "manualPosition": 0,
+        "mode": true,
+        "name": "Zone 2",
+        "positionLevel": 0,
+        "temperature": 22.0,
+        "zoneModel": 2
+      },
+      "zone-3": {
+        "autoTemperature": 22,
+        "colorId": 5,
+        "eePromAddressID": 1547,
+        "errorRetries": 0,
+        "hasError": false,
+        "hasLowBatteryError": false,
+        "hasRFSensor": true,
+        "hasRFSensorError": false,
+        "hasWiredSensor": false,
+        "id": 3,
+        "imageId": 9,
+        "inError": false,
+        "isLoaded": true,
+        "isOn": true,
+        "isReliefActive": false,
+        "isSelectedRelief": false,
+        "isSetup": true,
+        "manualPosition": 0,
+        "mode": true,
+        "name": "Zone 3",
+        "positionLevel": 0,
+        "temperature": 22.0,
+        "zoneModel": 2
+      },
+      "zone-4": {
+        "autoTemperature": 22,
+        "colorId": -1,
+        "eePromAddressID": 1553,
+        "errorRetries": 0,
+        "hasError": false,
+        "hasLowBatteryError": false,
+        "hasRFSensor": true,
+        "hasRFSensorError": false,
+        "hasWiredSensor": false,
+        "id": 4,
+        "imageId": -1,
+        "inError": false,
+        "isLoaded": true,
+        "isOn": false,
+        "isReliefActive": false,
+        "isSelectedRelief": false,
+        "isSetup": true,
+        "manualPosition": 0,
+        "mode": true,
+        "name": "Zone 4",
+        "positionLevel": 0,
+        "temperature": 21.5,
+        "zoneModel": 3
+      },
+      "zone-5": {
+        "autoTemperature": 22,
+        "colorId": 9,
+        "eePromAddressID": 1538,
+        "errorRetries": 0,
+        "hasError": false,
+        "hasLowBatteryError": false,
+        "hasRFSensor": true,
+        "hasRFSensorError": false,
+        "hasWiredSensor": false,
+        "id": 5,
+        "imageId": 6,
+        "inError": false,
+        "isLoaded": true,
+        "isOn": true,
+        "isReliefActive": false,
+        "isSelectedRelief": false,
+        "isSetup": true,
+        "manualPosition": 0,
+        "mode": true,
+        "name": "Zone 5",
+        "positionLevel": 0,
+        "temperature": 22.0,
+        "zoneModel": 3
+      },
+      "zoneIds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  },
+  "timestamp": 1796782913,
+  "version": 127511
+}

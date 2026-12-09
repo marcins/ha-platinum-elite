@@ -1,0 +1,29 @@
+[project]
+name = "platinum-elite-ha"
+version = "0.1.0"
+description = "Home Assistant integration for Platinum Elite air conditioning controllers"
+readme = "README.md"
+requires-python = ">=3.14.2"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    # pins the matching homeassistant version; dev server and tests share it
+    "pytest-homeassistant-custom-component==0.13.375",
+    "aiomqtt>=2.5.1",
+    "pycognito>=2024.5.1",
+    "ruff>=0.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "SIM"]

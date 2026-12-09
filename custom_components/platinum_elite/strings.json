@@ -1,0 +1,122 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Platinum Elite",
+        "description": "Choose how to connect to your Platinum Elite system.",
+        "menu_options": {
+          "pair": "Pair with the wall tablet",
+          "import": "Import existing credentials"
+        }
+      },
+      "pair": {
+        "title": "Pair with the wall tablet",
+        "description": "Open the pairing screen on the wall tablet and enter the 6-digit code it shows.",
+        "data": {
+          "code": "Pairing code"
+        },
+        "data_description": {
+          "code": "The 6-digit code shown on the wall tablet."
+        }
+      },
+      "import": {
+        "title": "Import existing credentials",
+        "description": "Paste the credentials as JSON with the keys `username`, `password`, `thing_name`, `serial` and optionally `identity_id`.",
+        "data": {
+          "credentials": "Credentials (JSON)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Pair again",
+        "description": "Home Assistant can no longer sign in to your Platinum Elite system. Open the pairing screen on the wall tablet and enter the new 6-digit code.",
+        "data": {
+          "code": "Pairing code"
+        },
+        "data_description": {
+          "code": "The 6-digit code shown on the wall tablet."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the Platinum Elite cloud.",
+      "invalid_auth": "The stored credentials were rejected.",
+      "invalid_code": "The pairing code was not accepted. Check the code on the wall tablet.",
+      "invalid_credentials": "The credentials must be JSON containing `username`, `password`, `thing_name` and `serial`.",
+      "tablet_not_found": "These credentials are not paired with that tablet.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This Platinum Elite system is already configured.",
+      "reauth_successful": "Pairing was renewed.",
+      "wrong_device": "That code belongs to a different Platinum Elite system."
+    }
+  },
+  "entity": {
+    "climate": {
+      "air_conditioner": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "turbo": "Turbo"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "ac_reference_temperature": {
+        "name": "Reference temperature"
+      },
+      "duct_temperature": {
+        "name": "Duct temperature"
+      },
+      "system_status": {
+        "name": "System status"
+      },
+      "zone_temperature": {
+        "name": "Temperature"
+      },
+      "damper_opening": {
+        "name": "Damper opening"
+      }
+    },
+    "binary_sensor": {
+      "cloud_connected": {
+        "name": "Cloud connected"
+      },
+      "ac_fault": {
+        "name": "Air conditioner fault"
+      },
+      "system_fault": {
+        "name": "Damper system fault"
+      },
+      "duct_sensor_fault": {
+        "name": "Duct sensor fault"
+      },
+      "zone_fault": {
+        "name": "Fault"
+      },
+      "zone_battery_low": {
+        "name": "Battery low"
+      }
+    },
+    "select": {
+      "favourite": {
+        "name": "Favourite"
+      }
+    },
+    "number": {
+      "damper_position": {
+        "name": "Manual damper position"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Could not send the command to the Platinum Elite system: {error}"
+    },
+    "unknown_favourite": {
+      "message": "Unknown favourite {favourite}."
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# Dev Home Assistant instance for working on the platinum_elite integration.
+default_config:
+
+logger:
+  default: info
+  logs:
+    custom_components.platinum_elite: debug

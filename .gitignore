@@ -1,0 +1,12 @@
+/scratch/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.secrets/
+.DS_Store
+
+# dev Home Assistant config dir: only configuration.yaml is tracked
+/config/*
+!/config/configuration.yaml
