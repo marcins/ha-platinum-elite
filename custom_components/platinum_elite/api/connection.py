@@ -14,14 +14,18 @@ import aiohttp
 from botocore.exceptions import ClientError
 
 from .client import Credentials, PlatinumEliteClient
-from .exceptions import AuthError, CannotConnect
-from .state import ShadowState
+from .const import REQUEST_TIMEOUT, SHADOW_NAMES
+from .exceptions import AuthError, CannotConnect, InvalidShadow
+from .models import validate_reported
+from .state import ShadowState, parse_shadow_topic
 
 _LOGGER = logging.getLogger(__name__)
 
 BACKOFF_INITIAL = 5.0
 BACKOFF_MAX = 300.0
 STABLE_AFTER = 60.0
+# How long a new session may take to receive every shadow before giving up.
+FRESH_TIMEOUT = REQUEST_TIMEOUT
 
 # Cognito error codes that mean the stored credentials are no good any more.
 _TERMINAL_COGNITO_CODES = frozenset(
@@ -73,6 +77,12 @@ class PlatinumEliteConnection:
         self._task: asyncio.Task[None] | None = None
         self._unpaired = asyncio.Event()
         self._connected_at: float | None = None
+        # Shadows received and validated in full during the current session.
+        # The connection is only available while this covers every shadow.
+        self._fresh: set[str] = set()
+        self._fresh_ready = asyncio.Event()
+        self._established = False
+        self._tasks: set[asyncio.Task[None]] = set()
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -119,17 +129,64 @@ class PlatinumEliteConnection:
             self.on_available(available)
 
     def _handle_message(self, topic: str, payload: Any) -> None:
-        name = self.state.apply(topic, payload)
-        if name is not None and self.on_state is not None:
+        try:
+            name = self.state.apply(topic, payload, validate=validate_reported)
+        except InvalidShadow as err:
+            _LOGGER.warning(
+                "Ignoring invalid %s data from the tablet (%s); re-fetching it",
+                err.name,
+                type(err.__cause__).__name__,
+            )
+            self._mark_stale(err.name)
+            return
+        if name is None:
+            return
+        parsed = parse_shadow_topic(topic)
+        if parsed is not None and parsed[1] == "get/accepted":
+            self._fresh.add(name)
+            if self._fresh.issuperset(SHADOW_NAMES):
+                self._fresh_ready.set()
+                if self._established and self._client is not None:
+                    self._set_available(True)
+        if self.on_state is not None:
             self.on_state(name)
 
+    def _mark_stale(self, name: str) -> None:
+        """Our copy of ``name`` missed an update: go unavailable and re-fetch."""
+        self._fresh.discard(name)
+        self._fresh_ready.clear()
+        self._set_available(False)
+        client = self._client
+        if client is None:
+            return
+        task = asyncio.create_task(self._refetch(client, name))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    @staticmethod
+    async def _refetch(client: PlatinumEliteClient, name: str) -> None:
+        try:
+            await client.request_shadow(name)
+        except Exception as err:  # the reconnect loop handles a dead connection
+            _LOGGER.debug("Could not re-fetch %s: %s", name, err)
+
     def _handle_unpair(self, payload: Any) -> None:
+        """Stop only for a removal that names our tablet exactly.
+
+        The tablet's message carries ``tabletName`` (``docs/protocol.md`` §5),
+        so a malformed or targetless message is ignored rather than treated as
+        removal.
+        """
         thing = self.credentials.thing_name
-        if isinstance(payload, dict):
-            target = payload.get("tabletName") or payload.get("tabletThing")
-            if target and thing and target != thing:
-                return
-        _LOGGER.warning("Tablet %s removed this integration", thing)
+        target = (
+            payload.get("tabletName") or payload.get("tabletThing")
+            if isinstance(payload, dict)
+            else None
+        )
+        if not thing or not isinstance(target, str) or target != thing:
+            _LOGGER.debug("Ignoring unpair message that does not name our tablet")
+            return
+        _LOGGER.warning("The tablet removed this integration")
         self._unpaired.set()
 
     async def _session_once(self) -> None:
@@ -138,25 +195,46 @@ class PlatinumEliteConnection:
             self._session, self.credentials, ssl_context=self._ssl_context
         )
         client.on_unpair = self._handle_unpair
+        # Each session starts unavailable, whatever is cached from the last
+        # one, and is promoted only once every shadow has arrived fresh.
+        self._fresh.clear()
+        self._fresh_ready.clear()
+        self._established = False
         try:
             await client.connect()
+            self._client = client
             await client.subscribe_shadows(self._handle_message, request_initial=False)
             await client.refresh()
-            self._connected_at = time.monotonic()
-            self._client = client
-            self._set_available(True)
             closed = asyncio.ensure_future(client.wait_closed())
             unpaired = asyncio.ensure_future(self._unpaired.wait())
+            fresh = asyncio.ensure_future(self._fresh_ready.wait())
             try:
-                await asyncio.wait(
-                    {closed, unpaired}, return_when=asyncio.FIRST_COMPLETED
+                done, _ = await asyncio.wait(
+                    {closed, unpaired, fresh},
+                    timeout=FRESH_TIMEOUT,
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
+                if not done:
+                    raise CannotConnect(
+                        "Timed out waiting for current state from the tablet"
+                    )
+                if fresh in done and not (closed.done() or unpaired.done()):
+                    self._connected_at = time.monotonic()
+                    self._established = True
+                    self._set_available(True)
+                    await asyncio.wait(
+                        {closed, unpaired}, return_when=asyncio.FIRST_COMPLETED
+                    )
             finally:
                 closed.cancel()
                 unpaired.cancel()
+                fresh.cancel()
         finally:
             self._client = None
+            self._established = False
             self._set_available(False)
+            for task in list(self._tasks):
+                task.cancel()
             with contextlib.suppress(Exception):
                 await client.disconnect()
 

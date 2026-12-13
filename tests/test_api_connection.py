@@ -13,7 +13,7 @@ from custom_components.platinum_elite.api import (
     Credentials,
     PlatinumEliteConnection,
 )
-from custom_components.platinum_elite.api.const import shadow_topic
+from custom_components.platinum_elite.api.const import SHADOW_NAMES, shadow_topic
 
 from .conftest import THING, load_shadow
 
@@ -31,8 +31,21 @@ class FakeClient:
         self.outcome = FakeClient.script.pop(0) if FakeClient.script else None
         self.disconnected = False
         self.set_ac = AsyncMock()
-        self.refresh = AsyncMock()
+        self.refresh = AsyncMock(side_effect=self._reply_with_snapshots)
+        self.request_shadow = AsyncMock()
+        # Script "silent": refresh() gets no reply. "partial": only the ac shadow.
+        self.answers = self.outcome
         FakeClient.instances.append(self)
+
+    async def _reply_with_snapshots(self) -> None:
+        if self.answers == "silent":
+            return
+        names = ("ac",) if self.answers == "partial" else SHADOW_NAMES
+        if True:
+            for name in names:
+                self.handler(
+                    shadow_topic(THING, name, "get/accepted"), load_shadow(name)
+                )
 
     async def connect(self) -> None:
         if isinstance(self.outcome, Exception):
@@ -88,9 +101,7 @@ async def test_connects_delivers_state_and_reconnects() -> None:
     client = FakeClient.instances[0]
     cb.available.assert_called_once_with(True)
     client.refresh.assert_awaited_once()
-
-    client.handler(shadow_topic(THING, "ac", "get/accepted"), load_shadow("ac"))
-    cb.state.assert_called_once_with("ac")
+    assert {c.args[0] for c in cb.state.call_args_list} == set(SHADOW_NAMES)
     assert conn.state.get("ac")["setPoint"] == 22
 
     await conn.set_ac(setPoint=20)
@@ -149,3 +160,95 @@ async def test_commands_raise_when_not_connected() -> None:
     conn, _ = make()
     with pytest.raises(CannotConnect):
         await conn.set_zone(1, isOn=True)
+
+
+async def test_session_stays_unavailable_until_every_shadow_is_fresh() -> None:
+    FakeClient.script = ["silent"]
+    conn, cb = make()
+    with patch("custom_components.platinum_elite.api.connection.FRESH_TIMEOUT", 0.05):
+        conn.start()
+        # No snapshots: the first session never becomes available and is retried.
+        await wait_for(lambda: conn.available)
+    assert len(FakeClient.instances) == 2
+    assert FakeClient.instances[0].disconnected
+    assert [c.args[0] for c in cb.available.call_args_list] == [True]
+    await conn.stop()
+
+
+async def test_reconnect_waits_for_fresh_state_despite_cache() -> None:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    assert conn.state.complete
+
+    # The next session gets only part of the state: still unavailable.
+    FakeClient.script = ["partial"]
+    FakeClient.instances[0].closed.set()
+    await wait_for(lambda: len(FakeClient.instances) == 2)
+    await asyncio.sleep(0.05)
+    assert not conn.available
+
+    second = FakeClient.instances[1]
+    for name in SHADOW_NAMES:
+        second.handler(shadow_topic(THING, name, "get/accepted"), load_shadow(name))
+    await wait_for(lambda: conn.available)
+    await conn.stop()
+
+
+async def test_invalid_update_is_rejected_and_refetched() -> None:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    client = FakeClient.instances[0]
+    before = conn.state.get("zones")
+    cb.state.reset_mock()
+
+    bad = {"state": {"reported": {"zone-1": {"id": "not-a-number"}}}}
+    client.handler(shadow_topic(THING, "zones", "update/accepted"), bad)
+    assert conn.state.get("zones") == before
+    cb.state.assert_not_called()
+    assert not conn.available
+    await wait_for(lambda: client.request_shadow.await_count == 1)
+    client.request_shadow.assert_awaited_once_with("zones")
+
+    # A valid full document restores availability.
+    client.handler(shadow_topic(THING, "zones", "get/accepted"), load_shadow("zones"))
+    assert conn.available
+    cb.state.assert_called_once_with("zones")
+    await conn.stop()
+
+
+async def test_valid_update_is_applied() -> None:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    client = FakeClient.instances[0]
+    update = {"state": {"reported": {"setPoint": 19}}}
+    client.handler(shadow_topic(THING, "ac", "update/accepted"), update)
+    assert conn.state.get("ac")["setPoint"] == 19
+    assert conn.available
+    await conn.stop()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [None, "garbage", {}, {"tabletName": ""}, {"tabletName": 1}, {"other": THING}],
+)
+async def test_malformed_unpair_is_ignored(payload: Any) -> None:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    FakeClient.instances[0].on_unpair(payload)
+    await asyncio.sleep(0.02)
+    assert conn.available
+    cb.unpair.assert_not_called()
+    await conn.stop()
+
+
+async def test_unpair_accepts_tablet_thing_key() -> None:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    FakeClient.instances[0].on_unpair({"tabletThing": THING})
+    await wait_for(lambda: cb.unpair.called)
+    await conn.stop()

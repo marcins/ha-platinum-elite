@@ -16,7 +16,13 @@ from custom_components.platinum_elite.api import (
     PlatinumEliteClient,
 )
 from custom_components.platinum_elite.api.client import _loggable
-from custom_components.platinum_elite.api.const import TOPIC_PAIR, pair_response_topic
+from custom_components.platinum_elite.api.const import (
+    TOPIC_PAIR,
+    pair_response_topic,
+    shadow_topic,
+    tablet_response_topic,
+    unpair_topic,
+)
 
 CODE = "135790"
 
@@ -119,3 +125,77 @@ async def test_pair_does_not_log_code(caplog) -> None:
         await client.pair(CODE)
     assert caplog.text  # something was logged
     assert CODE not in caplog.text
+
+
+def pairing_client(reply: Any) -> PlatinumEliteClient:
+    client = PlatinumEliteClient(
+        MagicMock(), Credentials("u", "p", identity_id="ap-southeast-2:abc")
+    )
+    client._mqtt = AsyncMock()
+
+    async def fake_request(*args: Any, **kwargs: Any) -> tuple[str, Any]:
+        return "topic", reply
+
+    client._request = fake_request  # type: ignore[method-assign]
+    return client
+
+
+GOOD_REPLY = {
+    "code": CODE,
+    "success": True,
+    "error": False,
+    "errorMsg": None,
+    "tabletThingName": "tablet_12345_1700000000000",
+    "serialNumberId": "12345",
+}
+
+
+async def test_pair_accepts_documented_reply() -> None:
+    creds = await pairing_client(GOOD_REPLY).pair(CODE)
+    assert creds.thing_name == "tablet_12345_1700000000000"
+    assert creds.serial == "12345"
+
+
+async def test_pair_accepts_integer_serial() -> None:
+    creds = await pairing_client({**GOOD_REPLY, "serialNumberId": 12345}).pair(CODE)
+    assert creds.serial == "12345"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "not a dict",
+        {k: v for k, v in GOOD_REPLY.items() if k != "success"},
+        {**GOOD_REPLY, "success": "true"},
+        {**GOOD_REPLY, "success": False},
+        {**GOOD_REPLY, "error": True},
+        {**GOOD_REPLY, "code": "000000"},
+        {k: v for k, v in GOOD_REPLY.items() if k != "tabletThingName"},
+        {**GOOD_REPLY, "tabletThingName": "tablet/#"},
+        {**GOOD_REPLY, "tabletThingName": ""},
+        {**GOOD_REPLY, "serialNumberId": None},
+        {**GOOD_REPLY, "serialNumberId": True},
+        {**GOOD_REPLY, "serialNumberId": "12/345"},
+    ],
+)
+async def test_pair_rejects_bad_replies(reply: Any) -> None:
+    client = pairing_client(reply)
+    with pytest.raises(PairingError):
+        await client.pair(CODE)
+    assert client.credentials.thing_name is None
+    assert client.credentials.serial is None
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: tablet_response_topic("a/b"),
+        lambda: unpair_topic("a+"),
+        lambda: pair_response_topic("u", "12345#"),
+        lambda: shadow_topic("tablet/+", "ac", "get"),
+        lambda: shadow_topic("", "ac", "get"),
+    ],
+)
+def test_topic_builders_refuse_unsafe_values(build: Any) -> None:
+    with pytest.raises(ValueError):
+        build()

@@ -17,3 +17,11 @@ class PairingError(PlatinumEliteError):
 
 class CannotConnect(PlatinumEliteError):
     """The MQTT connection could not be established or timed out."""
+
+
+class InvalidShadow(PlatinumEliteError):
+    """A shadow message would leave the cache with data that does not parse."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"Invalid data for shadow {name}")
+        self.name = name

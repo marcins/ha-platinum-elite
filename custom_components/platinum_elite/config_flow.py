@@ -24,6 +24,7 @@ from .api import (
     create_user,
     is_terminal_auth_error,
 )
+from .api.const import is_valid_serial, is_valid_thing_name, is_valid_username
 from .const import CONF_SERIAL, CONF_THING_NAME, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +37,18 @@ IMPORT_SCHEMA = vol.Schema(
     {vol.Required(CONF_CREDENTIALS): TextSelector(TextSelectorConfig(multiline=True))}
 )
 REQUIRED_KEYS = ("username", "password", "thing_name", "serial")
+
+
+def _serial_matches(system: dict[str, Any], credentials: Credentials) -> bool:
+    """True when the tablet's own system shadow reports the supplied serial.
+
+    The serial becomes the entry's unique ID, so an import must not be able to
+    claim another system's serial.
+    """
+    state = system.get("state") if isinstance(system, dict) else None
+    reported = state.get("reported") if isinstance(state, dict) else None
+    serial = reported.get("serialNumberId") if isinstance(reported, dict) else None
+    return serial is not None and str(serial) == credentials.serial
 
 
 class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -141,6 +154,10 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                 try:
                     async with self._client(credentials) as client:
                         tablets = await client.list_tablets()
+                        if credentials.thing_name in tablets:
+                            system = await client.get_shadow("system")
+                        else:
+                            system = None
                 except AuthError:
                     errors["base"] = "invalid_auth"
                 except PlatinumEliteError:
@@ -149,9 +166,10 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                     _LOGGER.exception("Unexpected error while importing")
                     errors["base"] = "unknown"
                 else:
-                    if credentials.thing_name in tablets:
+                    if system is None or not _serial_matches(system, credentials):
+                        errors["base"] = "tablet_not_found"
+                    else:
                         return await self._async_create(credentials)
-                    errors["base"] = "tablet_not_found"
         return self.async_show_form(
             step_id="import",
             # Never echo submitted credentials back into the form.
@@ -170,13 +188,20 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
             for key in REQUIRED_KEYS
         ):
             raise ValueError("missing keys")
-        return Credentials(
+        credentials = Credentials(
             username=str(raw["username"]),
             password=str(raw["password"]),
             identity_id=raw.get("identity_id"),
             thing_name=str(raw[CONF_THING_NAME]),
             serial=str(raw[CONF_SERIAL]),
         )
+        if not (
+            is_valid_username(credentials.username)
+            and is_valid_thing_name(credentials.thing_name)
+            and is_valid_serial(credentials.serial)
+        ):
+            raise ValueError("malformed identifiers")
+        return credentials
 
     # -- reauth ------------------------------------------------------------
 

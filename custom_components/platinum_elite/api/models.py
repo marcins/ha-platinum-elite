@@ -244,3 +244,17 @@ class Zone:
     @property
     def low_battery(self) -> bool:
         return self.has_rf_sensor and self.has_low_battery_error
+
+
+def validate_reported(name: str, reported: Mapping[str, Any]) -> None:
+    """Raise if a shadow's reported state would not parse into its model.
+
+    Used before a message is committed to the cache, so a bad field cannot
+    break parsing later or leave stale values behind a working connection.
+    """
+    if name == "system":
+        System.from_reported(reported)
+    elif name == "ac":
+        AirCon.from_reported(reported)
+    elif name == "zones":
+        Zone.all_from_reported(reported)

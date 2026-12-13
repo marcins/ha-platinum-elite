@@ -28,6 +28,7 @@ class FakeClient:
     connect_error: Exception | None = None
     rejected_users: set[str] = set()
     tablets: list[Any] = [THING]
+    system_serial: Any = int(SERIAL)
     instances: list[FakeClient] = []
 
     def __init__(self, session: Any, credentials: Any, **kwargs: Any) -> None:
@@ -55,6 +56,10 @@ class FakeClient:
     async def list_tablets(self) -> list[Any]:
         return FakeClient.tablets
 
+    async def get_shadow(self, name: str) -> dict[str, Any]:
+        assert name == "system"
+        return {"state": {"reported": {"serialNumberId": FakeClient.system_serial}}}
+
 
 def rejected_login() -> AuthError:
     """The AuthError login() raises when Cognito rejects the user."""
@@ -73,6 +78,7 @@ def patches():
     FakeClient.connect_error = None
     FakeClient.rejected_users = set()
     FakeClient.tablets = [THING]
+    FakeClient.system_serial = int(SERIAL)
     FakeClient.instances = []
     with (
         patch(
@@ -314,3 +320,37 @@ async def wrong_tablet_pair(self: FakeClient, code: str) -> Any:
     self.credentials.serial = "99999"
     self.credentials.identity_id = "ap-southeast-2:other"
     return self.credentials
+
+
+@pytest.mark.parametrize("system_serial", [99999, None])
+async def test_import_serial_must_match_tablet(
+    hass: HomeAssistant, system_serial: Any
+) -> None:
+    FakeClient.system_serial = system_serial
+    flow_id = await start(hass, "import")
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {"credentials": json.dumps(CREDS)}
+    )
+    assert result["errors"] == {"base": "tablet_not_found"}
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("username", "user/1"),
+        ("username", "user+"),
+        ("username", "user#"),
+        ("thing_name", "tablet/../x"),
+        ("thing_name", "tablet_#"),
+        ("serial", "12 345"),
+    ],
+)
+async def test_import_rejects_unsafe_identifiers(
+    hass: HomeAssistant, key: str, value: str
+) -> None:
+    flow_id = await start(hass, "import")
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {"credentials": json.dumps({**CREDS, key: value})}
+    )
+    assert result["errors"] == {"base": "invalid_credentials"}
+    assert not FakeClient.instances

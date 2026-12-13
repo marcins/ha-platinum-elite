@@ -22,6 +22,8 @@ from .const import (
     SHADOW_NAMES,
     TOPIC_PAIR,
     TOPIC_TABLET,
+    is_valid_serial,
+    is_valid_thing_name,
     pair_response_topic,
     shadow_topic,
     shadow_topics,
@@ -266,11 +268,20 @@ class PlatinumEliteClient:
         except TimeoutError as err:
             raise PairingError("Timed out waiting for pairing reply") from err
         if not isinstance(reply, dict):
-            raise PairingError(f"Unexpected pairing reply: {reply!r}")
-        if reply.get("error") or not reply.get("success", True):
-            raise PairingError(str(reply.get("errorMsg") or "Pairing failed"))
-        creds.thing_name = reply["tabletThingName"]
-        creds.serial = str(reply["serialNumberId"])
+            raise PairingError("Unexpected pairing reply")
+        # Require an explicit success; a reply without it is not a pairing.
+        if reply.get("error") or reply.get("success") is not True:
+            raise PairingError(str(reply.get("errorMsg") or "Pairing failed")[:200])
+        if "code" in reply and str(reply["code"]) != code:
+            raise PairingError("Pairing reply is for a different code")
+        thing = reply.get("tabletThingName")
+        serial = reply.get("serialNumberId")
+        if isinstance(serial, int) and not isinstance(serial, bool):
+            serial = str(serial)
+        if not is_valid_thing_name(thing) or not is_valid_serial(serial):
+            raise PairingError("Pairing reply has a malformed tablet identity")
+        creds.thing_name = thing
+        creds.serial = serial
         return creds
 
     async def list_tablets(self) -> list[dict[str, Any]]:
@@ -358,6 +369,10 @@ class PlatinumEliteClient:
             "zones",
             {f"zone-{zone_id}": {**fields, "id": zone_id, "isLoaded": True}},
         )
+
+    async def request_shadow(self, name: str) -> None:
+        """Ask the tablet for one shadow's full document (reply via handlers)."""
+        await self.publish(shadow_topic(self._thing(), name, "get"), {})
 
     async def refresh(self) -> None:
         """Ask the tablet for the full document of every shadow."""

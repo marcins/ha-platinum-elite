@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from typing import Any
 
 from .const import SHADOW_NAMES
+from .exceptions import InvalidShadow
+
+Validator = Callable[[str, dict[str, Any]], None]
 
 
 def deep_merge(target: dict[str, Any], patch: dict[str, Any]) -> None:
@@ -48,12 +52,18 @@ class ShadowState:
         """A deep copy of everything cached."""
         return copy.deepcopy(self.shadows)
 
-    def apply(self, topic: str, payload: Any) -> str | None:
+    def apply(
+        self, topic: str, payload: Any, validate: Validator | None = None
+    ) -> str | None:
         """Apply one MQTT message; return the shadow name it changed, if any.
 
         ``get/accepted`` replaces the shadow, ``update/accepted`` deep-merges
         its (partial) ``state.reported``. Anything else, including echoes of
         our own ``desired`` updates, is ignored.
+
+        With ``validate``, the resulting document is checked before it is
+        stored; if the check raises, the cache is left unchanged and
+        ``InvalidShadow`` is raised.
         """
         parsed = parse_shadow_topic(topic)
         if parsed is None or not isinstance(payload, dict):
@@ -64,7 +74,14 @@ class ShadowState:
         if not isinstance(reported, dict):
             return None
         if suffix == "get/accepted":
-            self.shadows[name] = copy.deepcopy(reported)
+            candidate = copy.deepcopy(reported)
         else:
-            deep_merge(self.shadows.setdefault(name, {}), reported)
+            candidate = copy.deepcopy(self.shadows.get(name, {}))
+            deep_merge(candidate, reported)
+        if validate is not None:
+            try:
+                validate(name, candidate)
+            except (TypeError, ValueError, KeyError, AttributeError) as err:
+                raise InvalidShadow(name) from err
+        self.shadows[name] = candidate
         return name

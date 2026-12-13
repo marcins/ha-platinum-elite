@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 REGION = "ap-southeast-2"
 USER_POOL_ID = "ap-southeast-2_aER3nWWfc"
 USER_POOL_CLIENT_ID = "14hn3i7d3f8pdrm88fj45op5d7"  # public client, no secret
@@ -38,13 +40,52 @@ DEVICE_INFO = {
 }
 
 
+# Values that end up inside MQTT topics. Anything with a topic separator or
+# wildcard would address a different topic, so it is refused outright.
+_USERNAME_RE = re.compile(r"[^/+#\s\x00]{1,128}")
+# AWS IoT thing names: https://docs.aws.amazon.com/iot/latest/apireference/API_CreateThing.html
+_THING_NAME_RE = re.compile(r"[a-zA-Z0-9:_-]{1,128}")
+_SERIAL_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_CODE_RE = re.compile(r"\d{6}")
+
+
+def is_valid_username(value: object) -> bool:
+    return isinstance(value, str) and _USERNAME_RE.fullmatch(value) is not None
+
+
+def is_valid_thing_name(value: object) -> bool:
+    return isinstance(value, str) and _THING_NAME_RE.fullmatch(value) is not None
+
+
+def is_valid_serial(value: object) -> bool:
+    return isinstance(value, str) and _SERIAL_RE.fullmatch(value) is not None
+
+
+def is_valid_code(value: object) -> bool:
+    return isinstance(value, str) and _CODE_RE.fullmatch(value) is not None
+
+
+def _username(value: str) -> str:
+    if not is_valid_username(value):
+        raise ValueError("Username is not safe to use in an MQTT topic")
+    return value
+
+
+def _thing(value: str) -> str:
+    if not is_valid_thing_name(value):
+        raise ValueError("Thing name is not a valid AWS IoT thing name")
+    return value
+
+
 def mqtt_client_id(username: str) -> str:
     """MQTT client identifier for a Cognito username."""
-    return f"mobile_{username}"
+    return f"mobile_{_username(username)}"
 
 
 def pair_response_topic(username: str, code: str) -> str:
-    return f"ada/mobile/pair/{username}/{code}/res"
+    if not is_valid_code(code):
+        raise ValueError("Pairing code must be 6 digits")
+    return f"ada/mobile/pair/{_username(username)}/{code}/res"
 
 
 def tablet_response_topic(username: str) -> str:
@@ -61,7 +102,7 @@ def mobile_wildcard_topic(username: str) -> str:
 
 def shadow_topic(thing: str, name: str, suffix: str) -> str:
     """Topic for a named shadow, e.g. suffix ``get`` or ``update/accepted``."""
-    return f"$aws/things/{thing}/shadow/name/{name}/{suffix}"
+    return f"$aws/things/{_thing(thing)}/shadow/name/{name}/{suffix}"
 
 
 def shadow_topics(thing: str, name: str) -> list[str]:
