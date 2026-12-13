@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import ssl
@@ -33,6 +34,24 @@ from .mqtt import build_mqtt_client
 _LOGGER = logging.getLogger(__name__)
 
 MessageCallback = Callable[[str, Any], None]
+
+_PAIR_PREFIX = f"{TOPIC_PAIR}/"
+
+
+def _loggable(topic: str, body: str | bytes) -> tuple[str, str | bytes]:
+    """Topic and body for debug logs, without pairing codes or replies.
+
+    Pair topics carry the one-time code (``ada/mobile/pair/<user>/<code>/res``)
+    and so do the request and reply bodies.
+    """
+    if topic == TOPIC_PAIR:
+        return topic, "<pairing request>"
+    if topic.startswith(_PAIR_PREFIX):
+        parts = topic.split("/")
+        if len(parts) >= 5:
+            parts[4] = "<code>"
+        return "/".join(parts), "<pairing reply>"
+    return topic, body
 
 
 @dataclass(slots=True)
@@ -99,10 +118,19 @@ class PlatinumEliteClient:
             raise CannotConnect(f"MQTT connect failed: {err}") from err
         self._mqtt = client
         self._closed.clear()
-        self.add_handler(unpair_topic(creds.username), self._handle_unpair)
-        self._reader = asyncio.create_task(self._read_loop(client))
-        await self.subscribe(tablet_response_topic(creds.username))
-        await self.subscribe(unpair_topic(creds.username))
+        try:
+            self.add_handler(unpair_topic(creds.username), self._handle_unpair)
+            self._reader = asyncio.create_task(self._read_loop(client))
+            await self.subscribe(tablet_response_topic(creds.username))
+            await self.subscribe(unpair_topic(creds.username))
+        except BaseException as err:
+            # ``async with`` never calls __aexit__ when __aenter__ fails, so
+            # unwind the reader and the socket here, including on cancel.
+            with contextlib.suppress(Exception):
+                await asyncio.shield(self.disconnect())
+            if isinstance(err, aiomqtt.MqttError):
+                raise CannotConnect(f"MQTT subscribe failed: {err}") from err
+            raise
 
     async def disconnect(self) -> None:
         reader, self._reader = self._reader, None
@@ -154,7 +182,7 @@ class PlatinumEliteClient:
                     payload: Any = json.loads(text)
                 except ValueError:
                     payload = text
-                _LOGGER.debug("MQTT %s: %s", topic, text)
+                _LOGGER.debug("MQTT %s: %s", *_loggable(topic, text))
                 for flt, cb in list(self._handlers):
                     if message.topic.matches(flt):
                         try:
@@ -168,7 +196,7 @@ class PlatinumEliteClient:
 
     async def subscribe(self, topic: str) -> None:
         """Subscribe to a raw topic filter (use add_handler to receive)."""
-        _LOGGER.debug("Subscribe %s", topic)
+        _LOGGER.debug("Subscribe %s", _loggable(topic, "")[0])
         await self._client.subscribe(topic)
 
     def add_handler(
@@ -187,7 +215,7 @@ class PlatinumEliteClient:
     async def publish(self, topic: str, payload: Any) -> None:
         """Publish JSON (dict/list) or a str/bytes payload as-is."""
         data = payload if isinstance(payload, (str, bytes)) else json.dumps(payload)
-        _LOGGER.debug("Publish %s: %s", topic, data)
+        _LOGGER.debug("Publish %s: %s", *_loggable(topic, data))
         await self._client.publish(topic, data)
 
     async def _request(

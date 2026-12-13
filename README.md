@@ -38,7 +38,7 @@ scripts/setup
 scripts/develop
 ```
 
-Then open http://localhost:8123.
+Then open http://127.0.0.1:8123. The dev instance only listens on loopback. To reach it from another device, change `http.server_host` in `config/configuration.yaml`.
 
 - `config/` persists the dev Home Assistant instance.
 - `uv run pytest` runs the tests.

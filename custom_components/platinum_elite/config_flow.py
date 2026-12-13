@@ -154,7 +154,8 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["base"] = "tablet_not_found"
         return self.async_show_form(
             step_id="import",
-            data_schema=self.add_suggested_values_to_schema(IMPORT_SCHEMA, user_input),
+            # Never echo submitted credentials back into the form.
+            data_schema=IMPORT_SCHEMA,
             errors=errors,
         )
 

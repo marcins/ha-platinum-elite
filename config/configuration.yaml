@@ -1,6 +1,11 @@
 # Dev Home Assistant instance for working on the platinum_elite integration.
 default_config:
 
+# Listen on loopback only. Remove this, or add addresses, to reach the dev
+# instance from another device.
+http:
+  server_host: 127.0.0.1
+
 logger:
   default: info
   logs:

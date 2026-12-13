@@ -1,5 +1,6 @@
 """Integration setup, entities and services with a fake connection."""
 
+import json
 from unittest.mock import patch
 
 import pytest
@@ -480,6 +481,13 @@ async def test_diagnostics(
     assert result["entry"]["password"] == "**REDACTED**"
     assert result["entry"]["username"] == "**REDACTED**"
     assert result["entry"]["identity_id"] == "**REDACTED**"
-    assert result["entry"]["serial"] == SERIAL
-    assert result["shadows"][fixture] == load_reported(fixture)
+    assert result["entry"]["serial"] == "**REDACTED**"
+    assert result["entry"]["thing_name"] == "**REDACTED**"
+    expected = load_reported(fixture)
+    if "serialNumberId" in expected:
+        expected["serialNumberId"] = "**REDACTED**"
+    if "lastError" in expected:
+        expected["lastError"] = expected["lastError"].replace(SERIAL, "**REDACTED**")
+    assert result["shadows"][fixture] == expected
+    assert SERIAL not in json.dumps(result)
     assert set(result["shadows"]) == {"system", "zones", "ac", "timers"}

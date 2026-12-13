@@ -31,12 +31,31 @@ from .const import (
     USER_POOL_CLIENT_ID,
     USER_POOL_ID,
 )
-from .exceptions import AuthError
+from .exceptions import AuthError, CannotConnect
 
 _LOGGER = logging.getLogger(__name__)
 
 # The user pool and app client need no AWS credentials for sign-up / SRP login.
 _UNSIGNED_CONFIG = Config(signature_version=UNSIGNED)
+
+# Fixed AWS endpoints: never follow redirects (they would carry the token or
+# signature elsewhere), and bound each call.
+_HTTP_TIMEOUT = aiohttp.ClientTimeout(total=30)
+
+
+def _is_transient(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
+async def _error_type(resp: aiohttp.ClientResponse) -> str:
+    """The AWS ``__type`` of an error response, without echoing the body."""
+    try:
+        body = await resp.json(content_type=None)
+    except ValueError, aiohttp.ClientError:
+        return "unknown"
+    err_type = body.get("__type") if isinstance(body, dict) else None
+    # e.g. "com.amazon...#NotAuthorizedException" -> "NotAuthorizedException"
+    return str(err_type).rsplit("#", 1)[-1][:100] if err_type else "unknown"
 
 
 @dataclass(slots=True)
@@ -119,14 +138,25 @@ async def _identity_call(
     headers = {"Content-Type": COGNITO_IDENTITY_CONTENT_TYPE, "X-Amz-Target": target}
     try:
         async with session.post(
-            COGNITO_IDENTITY_URL, json=body, headers=headers
+            COGNITO_IDENTITY_URL,
+            json=body,
+            headers=headers,
+            allow_redirects=False,
+            timeout=_HTTP_TIMEOUT,
         ) as resp:
-            text = await resp.text()
             if resp.status != 200:
-                raise AuthError(f"{target} failed: HTTP {resp.status}: {text}")
-            return await resp.json(content_type=None)
-    except aiohttp.ClientError as err:
-        raise AuthError(f"{target} request error: {err}") from err
+                msg = f"{target} failed: HTTP {resp.status} ({await _error_type(resp)})"
+                if _is_transient(resp.status):
+                    raise CannotConnect(msg)
+                raise AuthError(msg)
+            data = await resp.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise CannotConnect(f"{target} request error: {err!r}") from err
+    except ValueError as err:
+        raise AuthError(f"{target} returned invalid JSON") from err
+    if not isinstance(data, dict):
+        raise AuthError(f"{target} returned an unexpected response")
+    return data
 
 
 async def get_aws_credentials(
@@ -165,10 +195,18 @@ async def authorize_device(
     SigV4Auth(creds.to_botocore(), AUTHORIZE_SERVICE, REGION).add_auth(request)
     headers = dict(request.headers.items())
     try:
-        async with session.get(AUTHORIZE_URL, headers=headers) as resp:
-            body = await resp.text()
-            _LOGGER.debug("authorize_device: HTTP %s: %s", resp.status, body)
-            if resp.status in (401, 403):
-                raise AuthError(f"Device authorisation rejected: HTTP {resp.status}")
-    except aiohttp.ClientError as err:
-        raise AuthError(f"Device authorisation request error: {err}") from err
+        async with session.get(
+            AUTHORIZE_URL,
+            headers=headers,
+            allow_redirects=False,
+            timeout=_HTTP_TIMEOUT,
+        ) as resp:
+            _LOGGER.debug("authorize_device: HTTP %s", resp.status)
+            if 200 <= resp.status < 300:
+                return
+            msg = f"Device authorisation failed: HTTP {resp.status}"
+            if _is_transient(resp.status):
+                raise CannotConnect(msg)
+            raise AuthError(msg)
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise CannotConnect(f"Device authorisation request error: {err!r}") from err

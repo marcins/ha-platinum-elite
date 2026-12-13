@@ -203,6 +203,9 @@ async def test_import_invalid_credentials(hass: HomeAssistant, text: str) -> Non
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_credentials"}
     assert not FakeClient.instances
+    # The submitted text is not echoed back as a suggested value.
+    for key in result["data_schema"].schema:
+        assert "suggested_value" not in (key.description or {})
 
 
 async def test_import_tablet_not_listed(hass: HomeAssistant) -> None:
