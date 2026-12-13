@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
-import random
+import secrets
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -69,10 +68,15 @@ def _cognito(username: str | None = None) -> Cognito:
 
 
 def _generate_credentials() -> tuple[str, str]:
-    """Random throwaway identity, matching the original app's scheme."""
-    seed = f"{int(time.time() * 1000)}{random.random()}"
-    password = hashlib.md5(seed.encode(), usedforsecurity=False).hexdigest()
-    username = f"{password[:16]}_{int(time.time() * 1000)}"
+    """Random throwaway identity in the original app's format.
+
+    The app derives both from one MD5 of the time and a weak PRNG, and puts
+    half of the password in the username. Here they are independent values
+    from ``secrets``, keeping the same shapes the user pool already accepts:
+    ``<16 hex>_<epoch ms>`` and 32 lowercase hex characters.
+    """
+    username = f"{secrets.token_hex(8)}_{int(time.time() * 1000)}"
+    password = secrets.token_hex(16)
     return username, password
 
 

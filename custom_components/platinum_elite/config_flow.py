@@ -22,6 +22,7 @@ from .api import (
     PlatinumEliteClient,
     PlatinumEliteError,
     create_user,
+    is_terminal_auth_error,
 )
 from .const import CONF_SERIAL, CONF_THING_NAME, DOMAIN
 
@@ -63,6 +64,23 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
         async with self._client(credentials) as client:
             await client.pair(code)
         return credentials
+
+    async def _async_reauth_pair(self, code: str, existing: Credentials) -> Credentials:
+        """Re-pair with the stored identity, or a fresh one if it was rejected.
+
+        Reauth also runs after the tablet removes us, when the stored identity
+        still works; reusing it avoids leaving an orphan on the tablet. When
+        Cognito rejects it (user deleted, password invalid) a new identity is
+        created. Login happens before the pair request is published, so the
+        code has not been used yet.
+        """
+        try:
+            return await self._async_pair(code, existing)
+        except AuthError as err:
+            if not is_terminal_auth_error(err):
+                raise
+            _LOGGER.info("Stored identity was rejected; pairing a new one")
+        return await self._async_pair(code)
 
     @staticmethod
     def _pair_error(err: Exception) -> str:
@@ -177,7 +195,7 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_code"
             else:
                 try:
-                    credentials = await self._async_pair(
+                    credentials = await self._async_reauth_pair(
                         code, Credentials.from_dict(dict(entry.data))
                     )
                 except Exception as err:

@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from botocore.exceptions import ClientError
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -25,6 +26,7 @@ class FakeClient:
 
     pair_error: Exception | None = None
     connect_error: Exception | None = None
+    rejected_users: set[str] = set()
     tablets: list[Any] = [THING]
     instances: list[FakeClient] = []
 
@@ -35,6 +37,8 @@ class FakeClient:
     async def __aenter__(self) -> FakeClient:
         if FakeClient.connect_error:
             raise FakeClient.connect_error
+        if self.credentials.username in FakeClient.rejected_users:
+            raise rejected_login()
         return self
 
     async def __aexit__(self, *exc: object) -> None:
@@ -52,10 +56,22 @@ class FakeClient:
         return FakeClient.tablets
 
 
+def rejected_login() -> AuthError:
+    """The AuthError login() raises when Cognito rejects the user."""
+    cause = ClientError(
+        {"Error": {"Code": "UserNotFoundException", "Message": "gone"}},
+        "InitiateAuth",
+    )
+    err = AuthError("Login failed")
+    err.__cause__ = cause
+    return err
+
+
 @pytest.fixture(autouse=True)
 def patches():
     FakeClient.pair_error = None
     FakeClient.connect_error = None
+    FakeClient.rejected_users = set()
     FakeClient.tablets = [THING]
     FakeClient.instances = []
     with (
@@ -235,3 +251,63 @@ async def test_reauth(hass: HomeAssistant, mock_entry: MockConfigEntry) -> None:
     assert FakeClient.instances[-1].credentials.username == "user_1"
     assert mock_entry.data["username"] == "user_1"
     assert mock_entry.data["identity_id"] == "ap-southeast-2:new"
+
+
+async def test_reauth_rejected_identity_pairs_new_one(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, patches
+) -> None:
+    mock_entry.add_to_hass(hass)
+    FakeClient.rejected_users = {"user_1"}
+    result = await mock_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "654321"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    patches.assert_called_once()
+    # The entry moves to the new identity and keeps its device.
+    assert [c.credentials.username for c in FakeClient.instances] == [
+        "user_1",
+        "user_new",
+    ]
+    assert mock_entry.data["username"] == "user_new"
+    assert mock_entry.data["password"] == "pw_new"
+    assert mock_entry.data["identity_id"] == "ap-southeast-2:new"
+    assert mock_entry.unique_id == SERIAL
+
+
+async def test_reauth_rejected_identity_wrong_device(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    old_data = dict(mock_entry.data)
+    FakeClient.rejected_users = {"user_1"}
+    result = await mock_entry.start_reauth_flow(hass)
+    with patch.object(FakeClient, "pair", wrong_tablet_pair):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "654321"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+    assert dict(mock_entry.data) == old_data
+
+
+async def test_reauth_transient_login_error_keeps_identity(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, patches
+) -> None:
+    mock_entry.add_to_hass(hass)
+    FakeClient.connect_error = AuthError("network down")
+    result = await mock_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "654321"}
+    )
+    assert result["errors"] == {"base": "cannot_connect"}
+    patches.assert_not_called()
+    assert mock_entry.data["username"] == "user_1"
+
+
+async def wrong_tablet_pair(self: FakeClient, code: str) -> Any:
+    self.credentials.thing_name = "tablet_99999_1"
+    self.credentials.serial = "99999"
+    self.credentials.identity_id = "ap-southeast-2:other"
+    return self.credentials
