@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.platinum_elite.api import AuthError, ShadowState
 from custom_components.platinum_elite.api.const import SHADOW_NAMES, shadow_topic
@@ -27,12 +27,6 @@ def load_shadow(name: str) -> dict[str, Any]:
 
 def load_reported(name: str) -> dict[str, Any]:
     return load_shadow(name)["state"]["reported"]
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Enable loading of custom integrations in all tests."""
-    yield
 
 
 @pytest.fixture

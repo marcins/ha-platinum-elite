@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    # pytest-homeassistant tracks Home Assistant releases, so this also moves
+    # the tested Home Assistant. Not managed here: hacs.json's minimum
+    # Home Assistant, and manifest.json's aiomqtt/pycognito lower bounds.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Ships from main with no recent releases; "latest release" would be a
+      # downgrade. Bump its SHA by hand.
+      - dependency-name: hacs/action
