@@ -16,7 +16,13 @@ from botocore.exceptions import ClientError
 
 from .client import Credentials, PlatinumEliteClient
 from .const import REQUEST_TIMEOUT, SHADOW_NAMES
-from .exceptions import AuthError, CannotConnect, InvalidShadow, PlatinumEliteError
+from .exceptions import (
+    AuthError,
+    CannotConnect,
+    InvalidShadow,
+    PlatinumEliteError,
+    StaleShadow,
+)
 from .models import validate_reported
 from .state import ShadowState, parse_shadow_topic
 
@@ -29,6 +35,12 @@ STABLE_AFTER = 60.0
 FRESH_TIMEOUT = REQUEST_TIMEOUT
 # The pairing check on connect is advisory, so it must not hold up setup.
 TABLET_LIST_TIMEOUT = 5.0
+# Re-fetching one shadow after invalid data: each attempt waits this long
+# for a valid reply, and after RECOVERY_ATTEMPTS the session is dropped so
+# the reconnect loop (with its backoff) takes over.
+RECOVERY_TIMEOUT = REQUEST_TIMEOUT
+RECOVERY_ATTEMPTS = 3
+RECOVERY_DELAY = 2.0
 
 # Cognito error codes that mean the stored credentials are no good any more.
 _TERMINAL_COGNITO_CODES = frozenset(
@@ -51,6 +63,16 @@ def is_terminal_auth_error(err: AuthError) -> bool:
     if isinstance(cause, ClientError):
         return cause.response.get("Error", {}).get("Code") in _TERMINAL_COGNITO_CODES
     return False
+
+
+def _rejected_shadow(topic: str) -> str | None:
+    """The shadow name for a ``get/rejected`` topic, else ``None``."""
+    parts = topic.split("/")
+    if len(parts) >= 3 and parts[-2:] == ["get", "rejected"]:
+        name = parts[-3]
+        if name in SHADOW_NAMES:
+            return name
+    return None
 
 
 class PlatinumEliteConnection:
@@ -85,7 +107,10 @@ class PlatinumEliteConnection:
         self._fresh: set[str] = set()
         self._fresh_ready = asyncio.Event()
         self._established = False
-        self._tasks: set[asyncio.Task[None]] = set()
+        # One recovery task per shadow, and the reply each one is waiting for.
+        self._recovering: dict[str, asyncio.Task[None]] = {}
+        self._pending: dict[str, asyncio.Future[bool]] = {}
+        self._session_failed = asyncio.Event()
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -131,28 +156,63 @@ class PlatinumEliteConnection:
         if self.on_available is not None:
             self.on_available(available)
 
+    def _handler_for(self, client: PlatinumEliteClient) -> Callable[[str, Any], None]:
+        """Message handler that ignores anything from an earlier session."""
+
+        def handle(topic: str, payload: Any) -> None:
+            if client is self._client:
+                self._handle_message(topic, payload)
+
+        return handle
+
     def _handle_message(self, topic: str, payload: Any) -> None:
+        rejected = _rejected_shadow(topic)
+        if rejected is not None:
+            _LOGGER.debug("The tablet's %s shadow could not be fetched", rejected)
+            self._resolve(rejected, ok=False)
+            return
+        parsed = parse_shadow_topic(topic)
+        is_get = parsed is not None and parsed[1] == "get/accepted"
         try:
             name = self.state.apply(topic, payload, validate=validate_reported)
+        except StaleShadow as err:
+            # A snapshot taken before an update we already applied. If we
+            # still need a full copy of this shadow, ask for a newer one.
+            _LOGGER.debug("Ignoring outdated %s snapshot", err.name)
+            self._resolve(err.name, ok=False)
+            if err.name not in self._fresh:
+                self._mark_stale(err.name)
+            return
         except InvalidShadow as err:
             _LOGGER.warning(
                 "Ignoring invalid %s data from the tablet (%s); re-fetching it",
                 err.name,
                 type(err.__cause__).__name__,
             )
+            if is_get:
+                self._resolve(err.name, ok=False)
             self._mark_stale(err.name)
             return
         if name is None:
             return
-        parsed = parse_shadow_topic(topic)
-        if parsed is not None and parsed[1] == "get/accepted":
+        if is_get:
             self._fresh.add(name)
-            if self._fresh.issuperset(SHADOW_NAMES):
-                self._fresh_ready.set()
-                if self._established and self._client is not None:
-                    self._set_available(True)
+            self._resolve(name, ok=True)
+            self._promote_if_fresh()
         if self.on_state is not None:
             self.on_state(name)
+
+    def _promote_if_fresh(self) -> None:
+        """Available once every shadow is fresh in an established session."""
+        if self._fresh.issuperset(SHADOW_NAMES):
+            self._fresh_ready.set()
+            if self._established and self._client is not None:
+                self._set_available(True)
+
+    def _resolve(self, name: str, *, ok: bool) -> None:
+        fut = self._pending.get(name)
+        if fut is not None and not fut.done():
+            fut.set_result(ok)
 
     def _mark_stale(self, name: str) -> None:
         """Our copy of ``name`` missed an update: go unavailable and re-fetch."""
@@ -160,11 +220,40 @@ class PlatinumEliteConnection:
         self._fresh_ready.clear()
         self._set_available(False)
         client = self._client
-        if client is None:
+        if client is None or name in self._recovering:
+            # An existing recovery keeps going; invalid replies to it count
+            # as failed attempts instead of starting more requests.
             return
-        task = asyncio.create_task(self._refetch(client, name))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task = asyncio.create_task(self._recover(client, name))
+        self._recovering[name] = task
+        task.add_done_callback(lambda _: self._recovering.pop(name, None))
+
+    async def _recover(self, client: PlatinumEliteClient, name: str) -> None:
+        """Re-fetch ``name`` a bounded number of times, then give up the session."""
+        for attempt in range(RECOVERY_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(RECOVERY_DELAY * attempt)
+            fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+            self._pending[name] = fut
+            try:
+                await client.request_shadow(name)
+                async with asyncio.timeout(RECOVERY_TIMEOUT):
+                    if await fut:
+                        return
+            except TimeoutError:
+                pass
+            except (PlatinumEliteError, aiomqtt.MqttError) as err:
+                # The connection itself failed; the session loop handles it.
+                _LOGGER.debug("Could not re-fetch %s: %s", name, err)
+                return
+            finally:
+                if self._pending.get(name) is fut:
+                    del self._pending[name]
+            _LOGGER.debug("Re-fetching %s failed (attempt %d)", name, attempt + 1)
+        _LOGGER.warning(
+            "Could not get valid %s data from the tablet; reconnecting", name
+        )
+        self._session_failed.set()
 
     def _report_removed(self) -> None:
         _LOGGER.warning("The tablet no longer lists this integration as paired")
@@ -178,13 +267,6 @@ class PlatinumEliteConnection:
             _LOGGER.debug("Could not list paired tablets: %s", err)
             return False
         return self.credentials.thing_name not in tablets
-
-    @staticmethod
-    async def _refetch(client: PlatinumEliteClient, name: str) -> None:
-        try:
-            await client.request_shadow(name)
-        except Exception as err:  # the reconnect loop handles a dead connection
-            _LOGGER.debug("Could not re-fetch %s: %s", name, err)
 
     def _handle_unpair(self, payload: Any) -> None:
         """Stop only for a removal that names our tablet exactly.
@@ -216,6 +298,8 @@ class PlatinumEliteConnection:
         self._fresh.clear()
         self._fresh_ready.clear()
         self._established = False
+        self._session_failed.clear()
+        self.state.reset_versions()
         try:
             await client.connect()
             self._client = client
@@ -226,7 +310,7 @@ class PlatinumEliteConnection:
             not_listed = await self._tablet_not_listed(client)
             try:
                 await client.subscribe_shadows(
-                    self._handle_message, request_initial=False
+                    self._handler_for(client), request_initial=False
                 )
                 await client.refresh()
             except CannotConnect, aiomqtt.MqttError:
@@ -239,9 +323,11 @@ class PlatinumEliteConnection:
             closed = asyncio.ensure_future(client.wait_closed())
             unpaired = asyncio.ensure_future(self._unpaired.wait())
             fresh = asyncio.ensure_future(self._fresh_ready.wait())
+            failed = asyncio.ensure_future(self._session_failed.wait())
+            ends = {closed, unpaired, failed}
             try:
                 done, _ = await asyncio.wait(
-                    {closed, unpaired, fresh},
+                    {closed, unpaired, fresh, failed},
                     timeout=FRESH_TIMEOUT,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
@@ -255,23 +341,27 @@ class PlatinumEliteConnection:
                     raise CannotConnect(
                         "Timed out waiting for current state from the tablet"
                     )
-                if fresh in done and not (closed.done() or unpaired.done()):
+                if fresh in done and not any(f.done() for f in ends):
                     self._connected_at = time.monotonic()
                     self._established = True
-                    self._set_available(True)
-                    await asyncio.wait(
-                        {closed, unpaired}, return_when=asyncio.FIRST_COMPLETED
-                    )
+                    # A shadow may have gone stale after the event fired;
+                    # it then promotes itself once it is fresh again.
+                    self._promote_if_fresh()
+                    await asyncio.wait(ends, return_when=asyncio.FIRST_COMPLETED)
+                if failed.done() and not unpaired.done():
+                    raise CannotConnect("Could not recover the tablet's state")
             finally:
-                closed.cancel()
-                unpaired.cancel()
-                fresh.cancel()
+                for waiter in (closed, unpaired, fresh, failed):
+                    waiter.cancel()
         finally:
             self._client = None
             self._established = False
             self._set_available(False)
-            for task in list(self._tasks):
+            recovering = list(self._recovering.values())
+            for task in recovering:
                 task.cancel()
+            await asyncio.gather(*recovering, return_exceptions=True)
+            self._pending.clear()
             with contextlib.suppress(Exception):
                 await client.disconnect()
 
