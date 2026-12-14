@@ -26,6 +26,7 @@ from homeassistant.components.number import (
 )
 from homeassistant.components.select import (
     ATTR_OPTION,
+    ATTR_OPTIONS,
     SERVICE_SELECT_OPTION,
 )
 from homeassistant.components.select import (
@@ -34,6 +35,7 @@ from homeassistant.components.select import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -167,16 +169,49 @@ async def test_devices(
     assert zone.via_device_id == main.id
 
 
-async def test_damper_number_disabled_by_default(
+async def test_damper_number_enabled_by_default(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
 ) -> None:
     await setup(hass, mock_entry)
-    registry = er.async_get(hass)
     eid = entity_id(hass, "number", "zone_1_damper_position")
-    entry = registry.async_get(eid)
-    assert entry is not None
-    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    assert hass.states.get(eid) is None
+    assert er.async_get(hass).async_get(eid).disabled_by is None
+    assert hass.states.get(eid) is not None
+
+
+@pytest.mark.parametrize(
+    ("disabled_by", "expected"),
+    [
+        (er.RegistryEntryDisabler.INTEGRATION, None),
+        (er.RegistryEntryDisabler.USER, er.RegistryEntryDisabler.USER),
+    ],
+)
+async def test_migration_enables_damper_number(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_connection,
+    disabled_by: er.RegistryEntryDisabler,
+    expected: er.RegistryEntryDisabler | None,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=SERIAL,
+        data=dict(mock_entry.data),
+        version=1,
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    damper = registry.async_get_or_create(
+        "number",
+        DOMAIN,
+        f"{SERIAL}_zone_1_damper_position",
+        config_entry=entry,
+        disabled_by=disabled_by,
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 2
+    assert registry.async_get(damper.entity_id).disabled_by is expected
 
 
 async def test_damper_number_manual_mode(
@@ -538,3 +573,72 @@ async def test_setup_waits_for_full_zones_snapshot(
         if e.domain == "climate"
     ]
     assert len(climates) == 1 + len(zones)
+
+
+# -- zone control mode (issue #7) ---------------------------------------------
+
+
+async def select_control(hass: HomeAssistant, option: str) -> None:
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {
+            ATTR_ENTITY_ID: entity_id(hass, "select", "zone_1_control_mode"),
+            ATTR_OPTION: option,
+        },
+        blocking=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("option", "mode"), [("percentage", False), ("temperature", True)]
+)
+async def test_set_zone_control_mode(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection, option, mode
+) -> None:
+    conn = await setup(hass, mock_entry)
+    await select_control(hass, option)
+    conn.set_zone.assert_awaited_once_with(1, mode=mode)
+
+
+async def test_entities_follow_reported_control_mode(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
+) -> None:
+    conn = await setup(hass, mock_entry)
+    select = entity_id(hass, "select", "zone_1_control_mode")
+    climate = entity_id(hass, "climate", "zone_1_climate")
+    damper = entity_id(hass, "number", "zone_1_damper_position")
+    target = load_reported("zones")["zone-1"]["autoTemperature"]
+
+    assert hass.states.get(select).state == "temperature"
+    assert hass.states.get(climate).attributes[ATTR_TEMPERATURE] == target
+    assert hass.states.get(damper).state == STATE_UNAVAILABLE
+
+    conn.push("zones", {"zone-1": {"mode": False, "manualPosition": 40}})
+    await hass.async_block_till_done()
+    assert hass.states.get(select).state == "percentage"
+    assert hass.states.get(climate).attributes.get(ATTR_TEMPERATURE) is None
+    assert hass.states.get(damper).state == "40"
+
+    # Switching back keeps the zone's target temperature.
+    conn.push("zones", {"zone-1": {"mode": True}})
+    await hass.async_block_till_done()
+    assert hass.states.get(select).state == "temperature"
+    assert hass.states.get(climate).attributes[ATTR_TEMPERATURE] == target
+    assert hass.states.get(damper).state == STATE_UNAVAILABLE
+
+
+async def test_temperature_mode_needs_a_sensor(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
+) -> None:
+    conn = await setup(hass, mock_entry)
+    select = entity_id(hass, "select", "zone_1_control_mode")
+    conn.push(
+        "zones",
+        {"zone-1": {"mode": False, "hasRFSensor": False, "hasWiredSensor": False}},
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(select).attributes[ATTR_OPTIONS] == ["percentage"]
+    with pytest.raises(ServiceValidationError):
+        await select_control(hass, "temperature")
+    conn.set_zone.assert_not_awaited()
