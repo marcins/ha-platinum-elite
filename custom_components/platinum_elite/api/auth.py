@@ -30,6 +30,7 @@ from .const import (
     TARGET_GET_ID,
     USER_POOL_CLIENT_ID,
     USER_POOL_ID,
+    log_username,
 )
 from .exceptions import AuthError, CannotConnect
 
@@ -113,7 +114,7 @@ def _authenticate(username: str, password: str) -> str:
 async def create_user() -> tuple[str, str]:
     """Sign up a new random user; returns ``(username, password)``."""
     username, password = _generate_credentials()
-    _LOGGER.debug("Creating Cognito user %s", username)
+    _LOGGER.debug("Creating Cognito user %s", log_username(username))
     try:
         await asyncio.to_thread(_register, username, password)
     except (ClientError, BotoCoreError) as err:
@@ -123,7 +124,7 @@ async def create_user() -> tuple[str, str]:
 
 async def login(username: str, password: str) -> str:
     """SRP login; returns the Cognito ID token."""
-    _LOGGER.debug("Logging in as %s", username)
+    _LOGGER.debug("Logging in as %s", log_username(username))
     try:
         return await asyncio.to_thread(_authenticate, username, password)
     except (ClientError, BotoCoreError, ValueError) as err:

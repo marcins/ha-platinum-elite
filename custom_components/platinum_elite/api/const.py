@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 REGION = "ap-southeast-2"
@@ -47,6 +48,16 @@ _USERNAME_RE = re.compile(r"[^/+#\s\x00]{1,128}")
 _THING_NAME_RE = re.compile(r"[a-zA-Z0-9:_-]{1,128}")
 _SERIAL_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CODE_RE = re.compile(r"\d{6}")
+
+
+def log_username(username: str) -> str:
+    """A stable stand-in for a username in logs.
+
+    Usernames made by older versions (and by the vendor app) start with
+    the first half of the password, so they never go into logs as-is.
+    """
+    digest = hashlib.sha256(username.encode()).hexdigest()[:8]
+    return f"<user:{digest}>"
 
 
 def is_valid_username(value: object) -> bool:

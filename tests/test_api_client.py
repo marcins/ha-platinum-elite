@@ -18,6 +18,7 @@ from custom_components.platinum_elite.api import (
     PlatinumEliteClient,
     PlatinumEliteError,
     SubscriptionRefused,
+    auth,
 )
 from custom_components.platinum_elite.api.client import _loggable
 from custom_components.platinum_elite.api.const import (
@@ -56,6 +57,9 @@ class FakeMqtt:
             yield  # pragma: no cover
 
         return gen()
+
+    async def publish(self, topic: str, payload: Any) -> None:
+        return None
 
     async def subscribe(self, topic: str) -> tuple[int, ...]:
         self.subscribes += 1
@@ -321,3 +325,36 @@ def test_integration_leaves_out_update_documents() -> None:
         t.endswith("update/documents")
         for t in shadow_topics("t", "ac", include_documents=True)
     )
+
+
+LEGACY_PASSWORD = "0123456789abcdeffedcba9876543210"
+LEGACY_USERNAME = f"{LEGACY_PASSWORD[:16]}_1700000000000"
+
+
+async def test_logs_never_contain_username_or_password(caplog) -> None:
+    caplog.set_level("DEBUG")
+    creds = Credentials(LEGACY_USERNAME, LEGACY_PASSWORD, identity_id="ap:x")
+    mqtt = FakeMqtt(0, aiomqtt.MqttError("unused"))
+    client = PlatinumEliteClient(MagicMock(), creds)
+    p1, p2, p3, p4 = patched(mqtt)
+    with (
+        p1,
+        p2,
+        p3,
+        p4,
+        patch("custom_components.platinum_elite.api.client.PAIR_TIMEOUT", 0.01),
+    ):
+        await client.connect()
+        try:
+            await client.publish(tablet_response_topic(LEGACY_USERNAME), {})
+            with pytest.raises(PairingError):
+                await client.pair(CODE)
+        finally:
+            await client.disconnect()
+    with patch(
+        "custom_components.platinum_elite.api.auth._authenticate", return_value="t"
+    ):
+        await auth.login(LEGACY_USERNAME, LEGACY_PASSWORD)
+    assert "Subscribe" in caplog.text and "Logging in as" in caplog.text
+    assert LEGACY_PASSWORD[:16] not in caplog.text
+    assert CODE not in caplog.text

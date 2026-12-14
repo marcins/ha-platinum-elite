@@ -24,6 +24,7 @@ from .const import (
     TOPIC_TABLET,
     is_valid_serial,
     is_valid_thing_name,
+    log_username,
     pair_response_topic,
     shadow_topic,
     shadow_topics,
@@ -55,11 +56,14 @@ def _is_refusal(code: Any) -> bool:
     return not isinstance(value, int) or value >= 0x80
 
 
-def _loggable(topic: str, body: str | bytes) -> tuple[str, str | bytes]:
-    """Topic and body for debug logs, without pairing codes or replies.
+def _loggable(
+    topic: str, body: str | bytes, username: str | None = None
+) -> tuple[str, str | bytes]:
+    """Topic and body for debug logs, without pairing codes or usernames.
 
     Pair topics carry the one-time code (``ada/mobile/pair/<user>/<code>/res``)
-    and so do the request and reply bodies.
+    and so do the request and reply bodies. Mobile topics carry the username,
+    which is masked (see ``log_username``).
     """
     if topic == TOPIC_PAIR:
         return topic, "<pairing request>"
@@ -67,7 +71,9 @@ def _loggable(topic: str, body: str | bytes) -> tuple[str, str | bytes]:
         parts = topic.split("/")
         if len(parts) >= 5:
             parts[4] = "<code>"
-        return "/".join(parts), "<pairing reply>"
+        topic, body = "/".join(parts), "<pairing reply>"
+    if username:
+        topic = topic.replace(username, log_username(username))
     return topic, body
 
 
@@ -174,6 +180,9 @@ class PlatinumEliteClient:
 
     # -- message plumbing --------------------------------------------------
 
+    def _loggable(self, topic: str, body: str | bytes) -> tuple[str, str | bytes]:
+        return _loggable(topic, body, self.credentials.username)
+
     @property
     def _client(self) -> aiomqtt.Client:
         if self._mqtt is None:
@@ -202,13 +211,15 @@ class PlatinumEliteClient:
                     payload: Any = json.loads(text)
                 except ValueError:
                     payload = text
-                _LOGGER.debug("MQTT %s: %s", *_loggable(topic, text))
+                _LOGGER.debug("MQTT %s: %s", *self._loggable(topic, text))
                 for flt, cb in list(self._handlers):
                     if message.topic.matches(flt):
                         try:
                             cb(topic, payload)
                         except Exception:
-                            _LOGGER.exception("Handler for %s failed", flt)
+                            _LOGGER.exception(
+                                "Handler for %s failed", self._loggable(flt, "")[0]
+                            )
         except aiomqtt.MqttError as err:
             _LOGGER.warning("MQTT connection lost: %s", err)
         finally:
@@ -223,13 +234,13 @@ class PlatinumEliteClient:
         """
         if topic in self._subscribed:
             return
-        _LOGGER.debug("Subscribe %s", _loggable(topic, "")[0])
+        _LOGGER.debug("Subscribe %s", self._loggable(topic, "")[0])
         granted = await self._client.subscribe(topic)
         # aiomqtt reports a refusal in the SUBACK instead of raising: 0x80
         # under MQTT 3.1.1, or a failure reason code under MQTT 5.
         if not granted or any(_is_refusal(code) for code in granted):
             raise SubscriptionRefused(
-                f"Broker refused subscription to {_loggable(topic, '')[0]}"
+                f"Broker refused subscription to {self._loggable(topic, '')[0]}"
             )
         self._subscribed.add(topic)
 
@@ -249,7 +260,7 @@ class PlatinumEliteClient:
     async def publish(self, topic: str, payload: Any) -> None:
         """Publish JSON (dict/list) or a str/bytes payload as-is."""
         data = payload if isinstance(payload, (str, bytes)) else json.dumps(payload)
-        _LOGGER.debug("Publish %s: %s", *_loggable(topic, data))
+        _LOGGER.debug("Publish %s: %s", *self._loggable(topic, data))
         await self._client.publish(topic, data)
 
     async def _request(
