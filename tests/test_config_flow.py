@@ -297,7 +297,7 @@ async def test_reauth_rejected_identity_pairs_new_one(
         result["flow_id"], {"code": "654321"}
     )
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reauth_successful"
+    assert result["reason"] == "reauth_replaced_identity"
     patches.assert_called_once()
     # The entry moves to the new identity and keeps its device.
     assert [c.credentials.username for c in FakeClient.instances] == [
@@ -540,3 +540,27 @@ async def test_overlapping_imports_sharing_identity(hass: HomeAssistant) -> None
         )
     assert result["errors"] == {"base": "identity_in_use"}
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_reauth_replaces_legacy_identity(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, patches
+) -> None:
+    password = "0123456789abcdeffedcba9876543210"
+    legacy = f"{password[:16]}_1700000000000"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=SERIAL,
+        data={**mock_entry.data, "username": legacy, "password": password},
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "654321"}
+    )
+    assert result["reason"] == "reauth_replaced_identity"
+    patches.assert_called_once()
+    # The legacy identity is not used, and its pairing is left for the user.
+    assert [c.credentials.username for c in FakeClient.instances] == ["user_new"]
+    assert FakeClient.unpairs == []
+    assert entry.data["username"] == "user_new"
+    assert entry.unique_id == SERIAL

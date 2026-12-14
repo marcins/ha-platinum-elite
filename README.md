@@ -24,7 +24,11 @@ Add the integration in Home Assistant and enter the 6-digit pairing code shown o
 
 Pairing creates a dedicated cloud identity for Home Assistant, the same way the mobile app does. The tablet lists it as a paired device.
 
-If Home Assistant can no longer sign in, or the tablet removes it, Home Assistant asks you to pair again. Enter a new code from the tablet. If the old identity was rejected, a new one is created. Your entities stay the same either way. If a new identity was created, the old one may still be listed on the tablet. Remove it there.
+If Home Assistant can no longer sign in, or the tablet removes it, Home Assistant asks you to pair again. Enter a new code from the tablet. If the old identity was rejected, or was created by a version before 0.2.0, a new one is created. Your entities stay the same either way. If a new identity was created, Home Assistant says so, and the old one may still be listed on the tablet. Remove it there.
+
+Identities created before 0.2.0 include part of their password in the username. To replace one, remove Home Assistant from the tablet's paired devices. Home Assistant then asks you to pair again and creates a new identity.
+
+If you enter a code for a tablet that is already set up, or for a different tablet while pairing again, Home Assistant removes the pairing it just made. If it can't, it asks you to remove the extra entry on the tablet.
 
 Deleting the integration in Home Assistant only closes the local connection. The identity stays paired until you remove it from the tablet.
 

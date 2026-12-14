@@ -51,6 +51,16 @@ _SERIAL_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CODE_RE = re.compile(r"\d{6}")
 
 
+def is_legacy_identity(username: str, password: str) -> bool:
+    """True for identities whose username starts with half the password.
+
+    Versions before 0.2.0 generated identities this way. The username
+    appears in topics and on the tablet, so such identities are replaced
+    when the integration pairs again.
+    """
+    return len(password) >= 16 and username.startswith(password[:16])
+
+
 def log_username(username: str) -> str:
     """A stable stand-in for a username in logs.
 

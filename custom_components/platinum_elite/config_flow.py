@@ -25,7 +25,12 @@ from .api import (
     create_user,
     is_terminal_auth_error,
 )
-from .api.const import is_valid_serial, is_valid_thing_name, is_valid_username
+from .api.const import (
+    is_legacy_identity,
+    is_valid_serial,
+    is_valid_thing_name,
+    is_valid_username,
+)
 from .const import CONF_SERIAL, CONF_THING_NAME, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,6 +79,8 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
         # not there before (so it is ours to undo if the flow then aborts),
         # or None when that could not be established.
         self._new_association: bool | None = None
+        # Whether reauth moved the entry to a new identity.
+        self._replaced_identity = False
 
     def _client(self, credentials: Credentials) -> PlatinumEliteClient:
         return PlatinumEliteClient(
@@ -156,12 +163,19 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
         created. Login happens before the pair request is published, so the
         code has not been used yet.
         """
+        if is_legacy_identity(existing.username, existing.password):
+            # Older versions put half the password in the username, which
+            # the tablet and topics expose; replace it rather than reuse it.
+            _LOGGER.info("Replacing an identity from an older version")
+            self._replaced_identity = True
+            return await self._async_pair(code)
         try:
             return await self._async_pair(code, existing)
         except AuthError as err:
             if not is_terminal_auth_error(err):
                 raise
             _LOGGER.info("Stored identity was rejected; pairing a new one")
+        self._replaced_identity = True
         return await self._async_pair(code)
 
     @staticmethod
@@ -325,7 +339,13 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                             credentials, "wrong_device"
                         )
                     return self.async_update_reload_and_abort(
-                        entry, data_updates=credentials.to_dict()
+                        entry,
+                        data_updates=credentials.to_dict(),
+                        reason=(
+                            "reauth_replaced_identity"
+                            if self._replaced_identity
+                            else "reauth_successful"
+                        ),
                     )
         return self.async_show_form(
             step_id="reauth_confirm", data_schema=PAIR_SCHEMA, errors=errors

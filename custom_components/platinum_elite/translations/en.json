@@ -49,6 +49,7 @@
     "abort": {
       "already_configured": "This Platinum Elite system is already configured.",
       "already_configured_cleanup": "This Platinum Elite system is already set up. The tablet may now list an extra paired device from this attempt; remove it from the tablet's list of paired devices.",
+      "reauth_replaced_identity": "Pairing was renewed with a new identity. The tablet may still list the old one as a paired device; remove it there unless it is the Platinum Elite app on your phone.",
       "reauth_successful": "Pairing was renewed.",
       "wrong_device": "That code belongs to a different Platinum Elite system.",
       "wrong_device_cleanup": "That code belongs to a different Platinum Elite system, which may now list an extra paired device from this attempt. Remove it from that tablet's list of paired devices."
