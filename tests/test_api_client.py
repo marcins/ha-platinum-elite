@@ -212,3 +212,46 @@ async def test_list_tablets_rejects_malformed_reply(reply: Any) -> None:
 async def test_list_tablets_returns_names() -> None:
     client = pairing_client({"tablets": ["tablet_1_2"]})
     assert await client.list_tablets() == ["tablet_1_2"]
+
+
+async def test_reply_topic_held_for_connection_is_not_resubscribed() -> None:
+    client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
+    mqtt = AsyncMock()
+    client._mqtt = mqtt
+    await client.subscribe(tablet_response_topic("u"))  # as connect() does
+
+    async def reply() -> None:
+        await asyncio.sleep(0)
+        for _, cb in list(client._handlers):
+            cb(tablet_response_topic("u"), {"tablets": []})
+
+    task = asyncio.create_task(reply())
+    assert await client.list_tablets() == []
+    await task
+    subscribed = [c.args[0] for c in mqtt.subscribe.await_args_list]
+    assert subscribed == [tablet_response_topic("u")]
+
+
+async def test_subscriptions_reset_after_disconnect() -> None:
+    client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
+    first = AsyncMock()
+    client._mqtt = first
+    await client.subscribe("a/b")
+    await client.subscribe("a/b")
+    await client.disconnect()
+    second = AsyncMock()
+    client._mqtt = second
+    await client.subscribe("a/b")
+    assert first.subscribe.await_count == 1
+    assert second.subscribe.await_count == 1
+
+
+async def test_failed_subscribe_is_retried() -> None:
+    client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
+    mqtt = AsyncMock()
+    mqtt.subscribe.side_effect = [aiomqtt.MqttError("x"), None]
+    client._mqtt = mqtt
+    with pytest.raises(aiomqtt.MqttError):
+        await client.subscribe("a/b")
+    await client.subscribe("a/b")
+    assert mqtt.subscribe.await_count == 2

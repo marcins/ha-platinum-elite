@@ -98,6 +98,8 @@ class PlatinumEliteClient:
         self._mqtt: aiomqtt.Client | None = None
         self._reader: asyncio.Task[None] | None = None
         self._handlers: list[tuple[str, MessageCallback]] = []
+        # Topic filters subscribed on the current connection.
+        self._subscribed: set[str] = set()
         self.aws_credentials: auth.AwsCredentials | None = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -146,6 +148,7 @@ class PlatinumEliteClient:
             except aiomqtt.MqttError as err:
                 _LOGGER.debug("Ignoring error while disconnecting: %s", err)
         self._handlers.clear()
+        self._subscribed.clear()
 
     async def __aenter__(self) -> Self:
         await self.connect()
@@ -197,9 +200,17 @@ class PlatinumEliteClient:
             self._closed.set()
 
     async def subscribe(self, topic: str) -> None:
-        """Subscribe to a raw topic filter (use add_handler to receive)."""
+        """Subscribe to a raw topic filter (use add_handler to receive).
+
+        A filter already subscribed on this connection is skipped: requests
+        such as ``list_tablets`` and ``get_shadow`` subscribe to their reply
+        topics, which may already be held for the whole connection.
+        """
+        if topic in self._subscribed:
+            return
         _LOGGER.debug("Subscribe %s", _loggable(topic, "")[0])
         await self._client.subscribe(topic)
+        self._subscribed.add(topic)
 
     def add_handler(
         self, topic_filter: str, callback: MessageCallback
