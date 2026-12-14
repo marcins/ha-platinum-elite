@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 import aiohttp
+import aiomqtt
 from botocore.exceptions import ClientError
 
 from .client import Credentials, PlatinumEliteClient
@@ -165,6 +166,10 @@ class PlatinumEliteConnection:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    def _report_removed(self) -> None:
+        _LOGGER.warning("The tablet no longer lists this integration as paired")
+        self._unpaired.set()
+
     async def _tablet_not_listed(self, client: PlatinumEliteClient) -> bool:
         """True only when the vendor answers and our tablet is not listed."""
         try:
@@ -219,8 +224,18 @@ class PlatinumEliteConnection:
             # the broker drops the connection on the first shadow request.
             # The vendor's tablet list tells us before that happens.
             not_listed = await self._tablet_not_listed(client)
-            await client.subscribe_shadows(self._handle_message, request_initial=False)
-            await client.refresh()
+            try:
+                await client.subscribe_shadows(
+                    self._handle_message, request_initial=False
+                )
+                await client.refresh()
+            except CannotConnect, aiomqtt.MqttError:
+                # A refused shadow subscription, or a drop while asking for
+                # the tablet's state, is the same second signal as below.
+                if not_listed:
+                    self._report_removed()
+                    return
+                raise
             closed = asyncio.ensure_future(client.wait_closed())
             unpaired = asyncio.ensure_future(self._unpaired.wait())
             fresh = asyncio.ensure_future(self._fresh_ready.wait())
@@ -234,10 +249,7 @@ class PlatinumEliteConnection:
                     # Missing from the list and refused the tablet's state:
                     # treat as removed. Either signal alone could be a lag
                     # just after pairing or an ordinary dropout.
-                    _LOGGER.warning(
-                        "The tablet no longer lists this integration as paired"
-                    )
-                    self._unpaired.set()
+                    self._report_removed()
                     return
                 if not done:
                     raise CannotConnect(

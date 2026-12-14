@@ -39,11 +39,14 @@ class ShadowState:
 
     def __init__(self) -> None:
         self.shadows: dict[str, dict[str, Any]] = {}
+        # Shadows that have had a full document (get/accepted). A partial
+        # update alone can create an entry that lacks most of the shadow.
+        self._full: set[str] = set()
 
     @property
     def complete(self) -> bool:
-        """True once every shadow has been received."""
-        return all(name in self.shadows for name in SHADOW_NAMES)
+        """True once every shadow has been received as a full document."""
+        return self._full.issuperset(SHADOW_NAMES)
 
     def get(self, name: str) -> dict[str, Any]:
         return self.shadows.get(name, {})
@@ -84,4 +87,6 @@ class ShadowState:
             except (TypeError, ValueError, KeyError, AttributeError) as err:
                 raise InvalidShadow(name) from err
         self.shadows[name] = candidate
+        if suffix == "get/accepted":
+            self._full.add(name)
         return name

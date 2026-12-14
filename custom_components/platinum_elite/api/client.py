@@ -22,15 +22,22 @@ from .const import (
     SHADOW_NAMES,
     TOPIC_PAIR,
     TOPIC_TABLET,
+    TOPIC_UNPAIR,
     is_valid_serial,
     is_valid_thing_name,
+    log_username,
     pair_response_topic,
     shadow_topic,
     shadow_topics,
     tablet_response_topic,
     unpair_topic,
 )
-from .exceptions import CannotConnect, PairingError, PlatinumEliteError
+from .exceptions import (
+    CannotConnect,
+    PairingError,
+    PlatinumEliteError,
+    SubscriptionRefused,
+)
 from .mqtt import build_mqtt_client
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,11 +47,24 @@ MessageCallback = Callable[[str, Any], None]
 _PAIR_PREFIX = f"{TOPIC_PAIR}/"
 
 
-def _loggable(topic: str, body: str | bytes) -> tuple[str, str | bytes]:
-    """Topic and body for debug logs, without pairing codes or replies.
+def _is_refusal(code: Any) -> bool:
+    if isinstance(code, int):
+        return code >= 0x80
+    is_failure = getattr(code, "is_failure", None)
+    if isinstance(is_failure, bool):
+        return is_failure
+    value = getattr(code, "value", None)
+    return not isinstance(value, int) or value >= 0x80
+
+
+def _loggable(
+    topic: str, body: str | bytes, username: str | None = None
+) -> tuple[str, str | bytes]:
+    """Topic and body for debug logs, without pairing codes or usernames.
 
     Pair topics carry the one-time code (``ada/mobile/pair/<user>/<code>/res``)
-    and so do the request and reply bodies.
+    and so do the request and reply bodies. Mobile topics carry the username,
+    which is masked (see ``log_username``).
     """
     if topic == TOPIC_PAIR:
         return topic, "<pairing request>"
@@ -52,7 +72,9 @@ def _loggable(topic: str, body: str | bytes) -> tuple[str, str | bytes]:
         parts = topic.split("/")
         if len(parts) >= 5:
             parts[4] = "<code>"
-        return "/".join(parts), "<pairing reply>"
+        topic, body = "/".join(parts), "<pairing reply>"
+    if username:
+        topic = topic.replace(username, log_username(username))
     return topic, body
 
 
@@ -159,6 +181,9 @@ class PlatinumEliteClient:
 
     # -- message plumbing --------------------------------------------------
 
+    def _loggable(self, topic: str, body: str | bytes) -> tuple[str, str | bytes]:
+        return _loggable(topic, body, self.credentials.username)
+
     @property
     def _client(self) -> aiomqtt.Client:
         if self._mqtt is None:
@@ -187,13 +212,15 @@ class PlatinumEliteClient:
                     payload: Any = json.loads(text)
                 except ValueError:
                     payload = text
-                _LOGGER.debug("MQTT %s: %s", *_loggable(topic, text))
+                _LOGGER.debug("MQTT %s: %s", *self._loggable(topic, text))
                 for flt, cb in list(self._handlers):
                     if message.topic.matches(flt):
                         try:
                             cb(topic, payload)
                         except Exception:
-                            _LOGGER.exception("Handler for %s failed", flt)
+                            _LOGGER.exception(
+                                "Handler for %s failed", self._loggable(flt, "")[0]
+                            )
         except aiomqtt.MqttError as err:
             _LOGGER.warning("MQTT connection lost: %s", err)
         finally:
@@ -208,8 +235,14 @@ class PlatinumEliteClient:
         """
         if topic in self._subscribed:
             return
-        _LOGGER.debug("Subscribe %s", _loggable(topic, "")[0])
-        await self._client.subscribe(topic)
+        _LOGGER.debug("Subscribe %s", self._loggable(topic, "")[0])
+        granted = await self._client.subscribe(topic)
+        # aiomqtt reports a refusal in the SUBACK instead of raising: 0x80
+        # under MQTT 3.1.1, or a failure reason code under MQTT 5.
+        if not granted or any(_is_refusal(code) for code in granted):
+            raise SubscriptionRefused(
+                f"Broker refused subscription to {self._loggable(topic, '')[0]}"
+            )
         self._subscribed.add(topic)
 
     def add_handler(
@@ -228,7 +261,7 @@ class PlatinumEliteClient:
     async def publish(self, topic: str, payload: Any) -> None:
         """Publish JSON (dict/list) or a str/bytes payload as-is."""
         data = payload if isinstance(payload, (str, bytes)) else json.dumps(payload)
-        _LOGGER.debug("Publish %s: %s", *_loggable(topic, data))
+        _LOGGER.debug("Publish %s: %s", *self._loggable(topic, data))
         await self._client.publish(topic, data)
 
     async def _request(
@@ -295,7 +328,7 @@ class PlatinumEliteClient:
         creds.serial = serial
         return creds
 
-    async def list_tablets(self, wait: float = REQUEST_TIMEOUT) -> list[Any]:
+    async def list_tablets(self, wait: float = REQUEST_TIMEOUT) -> list[str]:
         """Return the thing names of the tablets paired to this identity."""
         try:
             _, reply = await self._request(
@@ -306,11 +339,23 @@ class PlatinumEliteClient:
             )
         except TimeoutError as err:
             raise PlatinumEliteError("Timed out listing tablets") from err
-        # A malformed reply must not read as "paired to nothing".
+        # A malformed reply must not read as "paired to nothing", so every
+        # entry has to be a thing name (docs/protocol.md: {"tablets": [...]}).
         tablets = reply.get("tablets") if isinstance(reply, dict) else None
-        if not isinstance(tablets, list):
+        if not isinstance(tablets, list) or not all(
+            is_valid_thing_name(t) for t in tablets
+        ):
             raise PlatinumEliteError("Unexpected tablet list reply")
         return tablets
+
+    async def unpair(self, thing_name: str) -> None:
+        """Remove this identity's pairing with a tablet (docs/protocol.md §5).
+
+        The vendor sends no reply, so this only confirms the request was sent.
+        """
+        if not is_valid_thing_name(thing_name):
+            raise PlatinumEliteError("Not a valid tablet thing name")
+        await self.publish(TOPIC_UNPAIR, {"tabletThing": thing_name})
 
     def _thing(self) -> str:
         if not self.credentials.thing_name:
@@ -341,6 +386,7 @@ class PlatinumEliteClient:
         names: tuple[str, ...] = SHADOW_NAMES,
         *,
         request_initial: bool = True,
+        include_documents: bool = False,
     ) -> Callable[[], None]:
         """Subscribe to all shadow topics; callback(topic, payload) per message.
 
@@ -349,7 +395,9 @@ class PlatinumEliteClient:
         thing = self._thing()
         removers = []
         for name in names:
-            for topic in shadow_topics(thing, name):
+            for topic in shadow_topics(
+                thing, name, include_documents=include_documents
+            ):
                 removers.append(self.add_handler(topic, callback))
                 await self.subscribe(topic)
         if request_initial:

@@ -19,6 +19,10 @@ class CannotConnect(PlatinumEliteError):
     """The MQTT connection could not be established or timed out."""
 
 
+class SubscriptionRefused(CannotConnect):
+    """The broker refused a subscription (not authorised for that topic)."""
+
+
 class InvalidShadow(PlatinumEliteError):
     """A shadow message would leave the cache with data that does not parse."""
 

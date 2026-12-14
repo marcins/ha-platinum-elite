@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 REGION = "ap-southeast-2"
@@ -30,6 +31,7 @@ SHADOW_NAMES = ("system", "zones", "ac", "timers")
 
 TOPIC_PAIR = "ada/mobile/pair"
 TOPIC_TABLET = "ada/mobile/tablet"
+TOPIC_UNPAIR = "ada/mobile/device/unpair"
 
 DEVICE_INFO = {
     "name": "Home Assistant",
@@ -47,6 +49,26 @@ _USERNAME_RE = re.compile(r"[^/+#\s\x00]{1,128}")
 _THING_NAME_RE = re.compile(r"[a-zA-Z0-9:_-]{1,128}")
 _SERIAL_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CODE_RE = re.compile(r"\d{6}")
+
+
+def is_legacy_identity(username: str, password: str) -> bool:
+    """True for identities whose username starts with half the password.
+
+    Versions before 0.2.0 generated identities this way. The username
+    appears in topics and on the tablet, so such identities are replaced
+    when the integration pairs again.
+    """
+    return len(password) >= 16 and username.startswith(password[:16])
+
+
+def log_username(username: str) -> str:
+    """A stable stand-in for a username in logs.
+
+    Usernames made by older versions (and by the vendor app) start with
+    the first half of the password, so they never go into logs as-is.
+    """
+    digest = hashlib.sha256(username.encode()).hexdigest()[:8]
+    return f"<user:{digest}>"
 
 
 def is_valid_username(value: object) -> bool:
@@ -105,14 +127,15 @@ def shadow_topic(thing: str, name: str, suffix: str) -> str:
     return f"$aws/things/{_thing(thing)}/shadow/name/{name}/{suffix}"
 
 
-def shadow_topics(thing: str, name: str) -> list[str]:
-    """The response/notification topics we subscribe to for one shadow."""
-    return [
-        shadow_topic(thing, name, suffix)
-        for suffix in (
-            "get/accepted",
-            "get/rejected",
-            "update/accepted",
-            "update/documents",
-        )
-    ]
+def shadow_topics(
+    thing: str, name: str, *, include_documents: bool = False
+) -> list[str]:
+    """The response/notification topics we subscribe to for one shadow.
+
+    ``update/documents`` (full before/after documents) is only useful for
+    inspecting traffic, so the integration leaves it out.
+    """
+    suffixes = ["get/accepted", "get/rejected", "update/accepted"]
+    if include_documents:
+        suffixes.append("update/documents")
+    return [shadow_topic(thing, name, suffix) for suffix in suffixes]

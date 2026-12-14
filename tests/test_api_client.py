@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiomqtt
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 from custom_components.platinum_elite.api import (
     CannotConnect,
@@ -15,12 +17,15 @@ from custom_components.platinum_elite.api import (
     PairingError,
     PlatinumEliteClient,
     PlatinumEliteError,
+    SubscriptionRefused,
+    auth,
 )
 from custom_components.platinum_elite.api.client import _loggable
 from custom_components.platinum_elite.api.const import (
     TOPIC_PAIR,
     pair_response_topic,
     shadow_topic,
+    shadow_topics,
     tablet_response_topic,
     unpair_topic,
 )
@@ -53,11 +58,15 @@ class FakeMqtt:
 
         return gen()
 
-    async def subscribe(self, topic: str) -> None:
+    async def publish(self, topic: str, payload: Any) -> None:
+        return None
+
+    async def subscribe(self, topic: str) -> tuple[int, ...]:
         self.subscribes += 1
         await asyncio.sleep(0)
         if self.subscribes == self.fail_on:
             raise self.error
+        return (1,)
 
 
 def patched(mqtt: FakeMqtt):
@@ -202,7 +211,18 @@ def test_topic_builders_refuse_unsafe_values(build: Any) -> None:
         build()
 
 
-@pytest.mark.parametrize("reply", ["text", {}, {"tablets": "x"}, {"other": []}])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "text",
+        {},
+        {"tablets": "x"},
+        {"other": []},
+        {"tablets": [{"thingName": "tablet_1_2"}]},
+        {"tablets": ["tablet_1_2", None]},
+        {"tablets": ["tablet/#"]},
+    ],
+)
 async def test_list_tablets_rejects_malformed_reply(reply: Any) -> None:
     client = pairing_client(reply)
     with pytest.raises(PlatinumEliteError):
@@ -249,9 +269,92 @@ async def test_subscriptions_reset_after_disconnect() -> None:
 async def test_failed_subscribe_is_retried() -> None:
     client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
     mqtt = AsyncMock()
-    mqtt.subscribe.side_effect = [aiomqtt.MqttError("x"), None]
+    mqtt.subscribe.side_effect = [aiomqtt.MqttError("x"), (1,)]
     client._mqtt = mqtt
     with pytest.raises(aiomqtt.MqttError):
         await client.subscribe("a/b")
     await client.subscribe("a/b")
     assert mqtt.subscribe.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [(0x80,), (), None, [ReasonCode(PacketTypes.SUBACK, "Not authorized")]],
+)
+async def test_refused_subscription_raises_and_is_not_cached(refusal: Any) -> None:
+    client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
+    mqtt = AsyncMock()
+    mqtt.subscribe.side_effect = [refusal, (1,)]
+    client._mqtt = mqtt
+    with pytest.raises(SubscriptionRefused) as exc:
+        await client.subscribe("$aws/things/t/shadow/name/ac/update/accepted")
+    assert "Not authorized" not in str(exc.value)
+    # Not recorded as subscribed, so a later attempt goes to the broker again.
+    await client.subscribe("$aws/things/t/shadow/name/ac/update/accepted")
+    await client.subscribe("$aws/things/t/shadow/name/ac/update/accepted")
+    assert mqtt.subscribe.await_count == 2
+
+
+async def test_mqtt5_granted_reason_code_is_accepted() -> None:
+    client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
+    mqtt = AsyncMock()
+    mqtt.subscribe.return_value = [ReasonCode(PacketTypes.SUBACK, "Granted QoS 1")]
+    client._mqtt = mqtt
+    await client.subscribe("a/b")
+    assert "a/b" in client._subscribed
+
+
+async def test_refused_subscription_during_setup_unwinds_client() -> None:
+    mqtt = FakeMqtt(0, aiomqtt.MqttError("unused"))
+
+    async def refuse(topic: str) -> tuple[int, ...]:
+        return (0x80,)
+
+    mqtt.subscribe = refuse  # type: ignore[method-assign]
+    client = PlatinumEliteClient(MagicMock(), Credentials("u", "p"))
+    p1, p2, p3, p4 = patched(mqtt)
+    with p1, p2, p3, p4, pytest.raises(SubscriptionRefused):
+        await client.connect()
+    assert mqtt.exited
+    assert client._mqtt is None
+
+
+def test_integration_leaves_out_update_documents() -> None:
+    assert not any(t.endswith("update/documents") for t in shadow_topics("t", "ac"))
+    assert any(
+        t.endswith("update/documents")
+        for t in shadow_topics("t", "ac", include_documents=True)
+    )
+
+
+LEGACY_PASSWORD = "0123456789abcdeffedcba9876543210"
+LEGACY_USERNAME = f"{LEGACY_PASSWORD[:16]}_1700000000000"
+
+
+async def test_logs_never_contain_username_or_password(caplog) -> None:
+    caplog.set_level("DEBUG")
+    creds = Credentials(LEGACY_USERNAME, LEGACY_PASSWORD, identity_id="ap:x")
+    mqtt = FakeMqtt(0, aiomqtt.MqttError("unused"))
+    client = PlatinumEliteClient(MagicMock(), creds)
+    p1, p2, p3, p4 = patched(mqtt)
+    with (
+        p1,
+        p2,
+        p3,
+        p4,
+        patch("custom_components.platinum_elite.api.client.PAIR_TIMEOUT", 0.01),
+    ):
+        await client.connect()
+        try:
+            await client.publish(tablet_response_topic(LEGACY_USERNAME), {})
+            with pytest.raises(PairingError):
+                await client.pair(CODE)
+        finally:
+            await client.disconnect()
+    with patch(
+        "custom_components.platinum_elite.api.auth._authenticate", return_value="t"
+    ):
+        await auth.login(LEGACY_USERNAME, LEGACY_PASSWORD)
+    assert "Subscribe" in caplog.text and "Logging in as" in caplog.text
+    assert LEGACY_PASSWORD[:16] not in caplog.text
+    assert CODE not in caplog.text

@@ -521,3 +521,20 @@ async def test_setup_reports_no_deprecations(
         and ("deprecated" in r.getMessage() or "stop working" in r.getMessage())
     ]
     assert reports == []
+
+
+async def test_setup_waits_for_full_zones_snapshot(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
+) -> None:
+    FakeConnection.mode = "zones_late"
+    await setup(hass, mock_entry)
+    zones = load_reported("zones")["zoneIds"]
+    assert zones
+    climates = [
+        e.entity_id
+        for e in er.async_entries_for_config_entry(
+            er.async_get(hass), mock_entry.entry_id
+        )
+        if e.domain == "climate"
+    ]
+    assert len(climates) == 1 + len(zones)
