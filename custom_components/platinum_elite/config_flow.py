@@ -72,6 +72,7 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Platinum Elite."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         self._user: tuple[str, str] | None = None

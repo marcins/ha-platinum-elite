@@ -174,14 +174,14 @@ Zone object fields, from `EmptyZone` defaults and `useZoneHook`:
 | `name` | string | User-set zone name |
 | `isOn` | bool | Zone open/active |
 | `mode` | bool/int | `ZONE_MANUAL` = 0/false (damper %); `ZONE_SET` = 1/true (temperature control). The default is `false`, and the app toggles it with `!mode`, so expect booleans |
-| `manualPosition` | int | Damper %, 0–100, step 10 (used in manual mode) |
+| `manualPosition` | int | Damper %, 0–100 (used in manual mode). Any whole number is accepted; the damper settles at the nearest tenth |
 | `autoTemperature` | number | Zone setpoint °C, step 1, limited to the AC hook's min/max (used in set mode) |
 | `temperature` | number or null | Measured zone temperature °C. Shown with 0 or 1 decimal places |
 | `isLoaded` | bool | The app sets this; it seems to mark that the data has arrived |
 | `isSetup` | bool | Zone is configured |
 | `colorId`, `imageId` | int | UI icon and colour, 0xFFFFFFFF = none |
 | `zoneModel` | int | Default 2. Meaning unknown |
-| `positionLevel` | int | Actual damper position? **(inferred)** |
+| `positionLevel` | int | Actual damper position in tenths (0–10), reported by the tablet |
 | `eePromAddressID` | ? | Controller-internal |
 | `isReliefActive` | bool | Zone is currently acting as a relief/spill zone |
 | `isSelectedRelief` | bool | Zone is configured as the relief zone |
@@ -245,7 +245,7 @@ The key is `zone-<id>`. The value is the changed fields plus `id` and `isLoaded:
 {"state":{"desired":{"zone-2":{"isOn": true, "id": 2, "isLoaded": true}}}}
 {"state":{"desired":{"zone-2":{"mode": true, "id": 2, "isLoaded": true}}}}            // switch to set-temperature mode
 {"state":{"desired":{"zone-2":{"autoTemperature": 22, "id": 2, "isLoaded": true}}}}
-{"state":{"desired":{"zone-2":{"manualPosition": 60, "id": 2, "isLoaded": true}}}}    // damper %, multiples of 10
+{"state":{"desired":{"zone-2":{"manualPosition": 60, "id": 2, "isLoaded": true}}}}    // damper %, any whole number
 ```
 
 ### 4.4 System extras (`system` shadow)
@@ -330,6 +330,12 @@ Recorded while operating the official app (watch log, Dec 2026):
 - **Manual mode:**
   - `{"zone-1": {"mode": false}}` switches the zone to manual mode, then `{"manualPosition": 71}` is accepted.
   - The app slider isn't limited to multiples of 10; the damper then settles at the nearest `positionLevel`.
+- **Switching control mode** (Dec 2026, from the app and from the HA integration):
+  - The app sends only `{"zone-N": {"mode": false}}` or `true`, without `id` or `isLoaded`. The integration's version with `id` and `isLoaded` is applied the same way. Both are reported back within about 0.1 s.
+  - Switching to percentage keeps the zone's previous `manualPosition` (0 if it was never set, which closes the damper). It doesn't reset or pick a value.
+  - Switching back to temperature keeps `autoTemperature`: the tablet reports only the `mode` change.
+  - `positionLevel` follows the new manual position about 10 s later.
+  - A zone with `isReliefActive` doesn't follow `manualPosition`: with 30% set, its damper went from 10 to 7 tenths. The relief logic overrides the manual setting.
 - **Favourites:**
   - `system` → `{"currentFavourite": <id>}` makes the tablet apply the whole scene: `ac` mode and fan, and every zone's `isOn` / `manualPosition` / `autoTemperature`.
   - It also flips `selected` in the `favourites` list.
@@ -344,7 +350,7 @@ Recorded while operating the official app (watch log, Dec 2026):
 Still open:
 
 1. What do `hybridMode` (seen: 4) and `zoneModel` (seen: 3) mean? What other values can `status` / `lastState` take (e.g. during start-up or faults)?
-2. Do `id` and `isLoaded` inside a zone's desired payload matter to the tablet, or can they be left out?
+2. Do `id` and `isLoaded` inside a zone's desired payload matter to the tablet? The app leaves them out when switching `mode` and the tablet still applies it; other fields are untested without them.
 3. How does a `timers` desired array merge (by `id`, or does it replace the whole array)?
 4. Is `GET /auth` needed on every connect, or only once per identity? The app calls it from the user
    hook (`attachIotPolicy`). The exact call site wasn't found in the decompile.

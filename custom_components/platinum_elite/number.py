@@ -26,7 +26,6 @@ async def async_setup_entry(
 
 class ZoneDamperNumber(PlatinumEliteEntity, NumberEntity):
     _attr_translation_key = "damper_position"
-    _attr_entity_registry_enabled_default = False
     _attr_native_min_value = 0
     _attr_native_max_value = 100
     _attr_native_step = 1

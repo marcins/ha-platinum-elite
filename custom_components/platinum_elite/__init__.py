@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.ssl import get_default_context
 
@@ -20,7 +21,33 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
 ]
 
-__all__ = ["PlatinumEliteConfigEntry", "async_setup_entry", "async_unload_entry"]
+__all__ = [
+    "PlatinumEliteConfigEntry",
+    "async_migrate_entry",
+    "async_setup_entry",
+    "async_unload_entry",
+]
+
+
+async def async_migrate_entry(
+    hass: HomeAssistant, entry: PlatinumEliteConfigEntry
+) -> bool:
+    """Migrate an older config entry."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        # 1.2: zones can now be switched to percentage control from Home
+        # Assistant, so the damper position is no longer hidden. Re-enable
+        # it where the integration disabled it; a user's own choice stays.
+        registry = er.async_get(hass)
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if (
+                entity.unique_id.endswith("_damper_position")
+                and entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            ):
+                registry.async_update_entity(entity.entity_id, disabled_by=None)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
+    return True
 
 
 async def async_setup_entry(

@@ -7,6 +7,15 @@
           "on": "mdi:weather-windy"
         }
       }
+    },
+    "select": {
+      "zone_control": {
+        "default": "mdi:tune-variant",
+        "state": {
+          "temperature": "mdi:thermometer",
+          "percentage": "mdi:valve"
+        }
+      }
     }
   }
 }
