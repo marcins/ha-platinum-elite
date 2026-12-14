@@ -502,3 +502,22 @@ async def test_diagnostics(
     assert result["shadows"][fixture] == expected
     assert SERIAL not in json.dumps(result)
     assert set(result["shadows"]) == {"system", "zones", "ac", "timers"}
+
+
+async def test_setup_reports_no_deprecations(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_connection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Home Assistant logs a warning when an integration uses an API it plans
+    # to remove. Failing here flags them when Dependabot bumps Home Assistant.
+    caplog.set_level("WARNING")
+    await setup(hass, mock_entry)
+    reports = [
+        r.getMessage()
+        for r in caplog.records
+        if "platinum_elite" in r.getMessage()
+        and ("deprecated" in r.getMessage() or "stop working" in r.getMessage())
+    ]
+    assert reports == []

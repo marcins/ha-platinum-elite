@@ -60,7 +60,7 @@ class AirConClimate(PlatinumEliteEntity, ClimateEntity):
 
     _attr_name = None
     _attr_translation_key = "air_conditioner"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 1
 
     def __init__(self, coordinator: PlatinumEliteCoordinator) -> None:
@@ -92,11 +92,11 @@ class AirConClimate(PlatinumEliteEntity, ClimateEntity):
         return features
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.data.ac.reference_temp
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self.data.ac.set_point
 
     @property
@@ -151,7 +151,7 @@ class ZoneClimate(PlatinumEliteEntity, ClimateEntity):
 
     _attr_name = None
     _attr_translation_key = "zone"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 1
 
     def __init__(self, coordinator: PlatinumEliteCoordinator, zone_id: int) -> None:
@@ -181,11 +181,11 @@ class ZoneClimate(PlatinumEliteEntity, ClimateEntity):
         return features
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.zone.temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self.zone.auto_temperature
 
     @property

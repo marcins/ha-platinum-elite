@@ -37,8 +37,8 @@ async def async_setup_entry(
     entry.runtime_data = coordinator
 
     # Zone sub-devices point at the main device, so register that first.
-    device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **main_device_info(coordinator)
+    device = dr.async_get(hass).async_get_or_create_from_info(
+        config_entry_id=entry.entry_id, device_info=main_device_info(coordinator)
     )
     coordinator.main_device_id = device.id
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
