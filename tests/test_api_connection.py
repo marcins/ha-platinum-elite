@@ -106,6 +106,7 @@ def fake_client():
             FakeClient,
         ),
         patch("custom_components.platinum_elite.api.connection.BACKOFF_INITIAL", 0.01),
+        patch("custom_components.platinum_elite.api.connection.RECOVERY_DELAY", 0),
     ):
         yield
 
@@ -372,4 +373,147 @@ async def test_refused_subscription_while_listed_is_retried() -> None:
     await wait_for(lambda: conn.available)
     assert len(FakeClient.instances) == 2
     cb.unpair.assert_not_called()
+    await conn.stop()
+
+
+# -- bounded recovery (finding 2) ---------------------------------------------
+
+BAD_ZONES = {"state": {"reported": {"zone-1": {"id": "not-a-number"}}}}
+
+
+def bad_zones_snapshot() -> dict[str, Any]:
+    doc = load_shadow("zones")
+    reported = doc["state"]["reported"]
+    reported[f"zone-{reported['zoneIds'][0]}"]["id"] = "not-a-number"
+    return doc
+
+
+def zones(suffix: str) -> str:
+    return shadow_topic(THING, "zones", suffix)
+
+
+async def connected() -> tuple[PlatinumEliteConnection, MagicMock, FakeClient]:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    return conn, cb, FakeClient.instances[0]
+
+
+async def test_repeated_invalid_replies_are_bounded() -> None:
+    conn, _, client = await connected()
+    client.handler(zones("update/accepted"), BAD_ZONES)
+    for attempt in range(1, 4):
+        await wait_for(lambda a=attempt: client.request_shadow.await_count == a)
+        # Each invalid reply to our own request is a failed attempt, not a
+        # trigger for another parallel request.
+        client.handler(zones("get/accepted"), bad_zones_snapshot())
+        client.handler(zones("update/accepted"), BAD_ZONES)
+        assert not conn.available
+    # After the last attempt the session ends and the loop reconnects.
+    await wait_for(lambda: len(FakeClient.instances) == 2)
+    await wait_for(lambda: conn.available)
+    assert client.request_shadow.await_count == 3
+    assert client.disconnected
+    await conn.stop()
+
+
+async def test_missing_reply_is_retried() -> None:
+    conn, _, client = await connected()
+    with patch(
+        "custom_components.platinum_elite.api.connection.RECOVERY_TIMEOUT", 0.05
+    ):
+        client.handler(zones("update/accepted"), BAD_ZONES)
+        await wait_for(lambda: client.request_shadow.await_count == 2)
+        client.handler(zones("get/accepted"), load_shadow("zones"))
+        await wait_for(lambda: conn.available)
+    assert len(FakeClient.instances) == 1
+    await conn.stop()
+
+
+async def test_rejected_fetch_is_retried() -> None:
+    conn, cb, client = await connected()
+    client.handler(zones("update/accepted"), BAD_ZONES)
+    await wait_for(lambda: client.request_shadow.await_count == 1)
+    client.handler(zones("get/rejected"), {"code": 404, "message": "No shadow"})
+    await wait_for(lambda: client.request_shadow.await_count == 2)
+    assert not conn.available
+    client.handler(zones("get/accepted"), load_shadow("zones"))
+    assert conn.available
+    await conn.stop()
+
+
+async def test_late_message_from_previous_session_is_ignored() -> None:
+    conn, cb, first = await connected()
+    first.closed.set()
+    await wait_for(lambda: len(FakeClient.instances) == 2 and conn.available)
+    second = FakeClient.instances[1]
+    second.handler(zones("update/accepted"), BAD_ZONES)
+    assert not conn.available
+    # A reply on the old connection must not count for the new session.
+    first.handler(zones("get/accepted"), load_shadow("zones"))
+    assert not conn.available
+    second.handler(zones("get/accepted"), load_shadow("zones"))
+    assert conn.available
+    await conn.stop()
+
+
+async def test_recovery_is_cancelled_when_session_ends() -> None:
+    conn, _, client = await connected()
+    client.handler(zones("update/accepted"), BAD_ZONES)
+    await wait_for(lambda: client.request_shadow.await_count == 1)
+    task = conn._recovering["zones"]
+    await conn.stop()
+    assert task.cancelled()
+    assert not conn._recovering and not conn._pending
+
+
+# -- versions (finding 4) -----------------------------------------------------
+
+
+async def test_update_overtaking_initial_snapshot_triggers_refetch() -> None:
+    """An update newer than the initial snapshot makes us fetch it again."""
+    FakeClient.script = ["silent"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: FakeClient.instances and FakeClient.instances[0].handler)
+    client = FakeClient.instances[0]
+    for name in SHADOW_NAMES:
+        if name != "ac":
+            client.handler(shadow_topic(THING, name, "get/accepted"), load_shadow(name))
+    ac = load_shadow("ac")
+    update = {"state": {"reported": {"setPoint": 19}}, "version": ac["version"] + 1}
+    client.handler(shadow_topic(THING, "ac", "update/accepted"), update)
+    # The snapshot was taken before that update.
+    client.handler(shadow_topic(THING, "ac", "get/accepted"), ac)
+    await wait_for(lambda: client.request_shadow.await_count == 1)
+    client.request_shadow.assert_awaited_once_with("ac")
+    assert not conn.available
+    assert conn.state.get("ac")["setPoint"] == 19
+
+    newer = load_shadow("ac")
+    newer["version"] = ac["version"] + 1
+    newer["state"]["reported"]["setPoint"] = 19
+    client.handler(shadow_topic(THING, "ac", "get/accepted"), newer)
+    await wait_for(lambda: conn.available)
+    assert conn.state.get("ac")["setPoint"] == 19
+    await conn.stop()
+
+
+async def test_versions_reset_on_reconnect() -> None:
+    """A shadow recreated in the cloud starts at version 1 again."""
+    FakeClient.script = [None, "silent"]
+    conn, cb, first = await connected()
+    first.closed.set()
+    await wait_for(lambda: len(FakeClient.instances) == 2)
+    second = FakeClient.instances[1]
+    await wait_for(lambda: second.handler is not None)
+    for name in SHADOW_NAMES:
+        doc = load_shadow(name)
+        if name == "ac":
+            doc["version"] = 1
+            doc["state"]["reported"]["setPoint"] = 18
+        second.handler(shadow_topic(THING, name, "get/accepted"), doc)
+    await wait_for(lambda: conn.available)
+    assert conn.state.get("ac")["setPoint"] == 18
+    second.request_shadow.assert_not_awaited()
     await conn.stop()

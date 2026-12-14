@@ -1,7 +1,12 @@
 """ShadowState and model parsing."""
 
+from typing import Any
+
+import pytest
+
 from custom_components.platinum_elite.api import AirCon, ShadowState, System, Zone
 from custom_components.platinum_elite.api.const import shadow_topic
+from custom_components.platinum_elite.api.exceptions import StaleShadow
 from custom_components.platinum_elite.api.models import NO_FAVOURITE
 
 from .conftest import THING, load_reported, load_shadow
@@ -155,3 +160,83 @@ def test_zone_flags_and_tolerance() -> None:
     assert Zone.all_from_reported({}) == {}
     assert Zone.all_from_reported({"zoneIds": [0]}) == {}
     assert System.from_reported({}).current_favourite == NO_FAVOURITE
+
+
+# -- versions (finding 4) -----------------------------------------------------
+
+
+def ac_doc(version: Any, **reported: Any) -> dict[str, Any]:
+    doc: dict[str, Any] = {"state": {"reported": reported}}
+    if version is not None:
+        doc["version"] = version
+    return doc
+
+
+def versioned() -> ShadowState:
+    state = ShadowState()
+    snapshot = load_shadow("ac")
+    snapshot["version"] = 20
+    state.apply(topic("ac", "get/accepted"), snapshot)
+    return state
+
+
+def test_older_update_is_dropped() -> None:
+    state = versioned()
+    assert state.apply(topic("ac", "update/accepted"), ac_doc(24, setPoint=22))
+    assert state.apply(topic("ac", "update/accepted"), ac_doc(23, setPoint=19)) is None
+    assert state.get("ac")["setPoint"] == 22
+
+
+def test_same_version_update_is_dropped() -> None:
+    state = versioned()
+    state.apply(topic("ac", "update/accepted"), ac_doc(24, setPoint=22))
+    assert state.apply(topic("ac", "update/accepted"), ac_doc(24, setPoint=19)) is None
+    assert state.get("ac")["setPoint"] == 22
+
+
+def test_older_snapshot_raises_and_keeps_cache() -> None:
+    state = versioned()
+    state.apply(topic("ac", "update/accepted"), ac_doc(24, setPoint=22))
+    old = load_shadow("ac")
+    old["version"] = 23
+    with pytest.raises(StaleShadow):
+        state.apply(topic("ac", "get/accepted"), old)
+    assert state.get("ac")["setPoint"] == 22
+
+
+def test_same_version_snapshot_repairs_partial_cache() -> None:
+    state = ShadowState()
+    # A partial update arrives before any snapshot.
+    state.apply(topic("ac", "update/accepted"), ac_doc(30, setPoint=22))
+    assert not state.complete
+    snapshot = load_shadow("ac")
+    snapshot["version"] = 30
+    snapshot["state"]["reported"]["setPoint"] = 22
+    assert state.apply(topic("ac", "get/accepted"), snapshot) == "ac"
+    assert state.get("ac") == snapshot["state"]["reported"]
+
+
+def test_desired_only_echo_advances_version() -> None:
+    state = versioned()
+    echo = {"state": {"desired": {"setPoint": 22}}, "version": 25}
+    assert state.apply(topic("ac", "update/accepted"), echo) is None
+    assert state.apply(topic("ac", "update/accepted"), ac_doc(24, setPoint=19)) is None
+    assert state.apply(topic("ac", "update/accepted"), ac_doc(26, setPoint=21))
+    assert state.get("ac")["setPoint"] == 21
+
+
+@pytest.mark.parametrize("version", [None, "24", True, 1.5])
+def test_missing_or_odd_version_is_applied(version: Any) -> None:
+    state = versioned()
+    assert state.apply(topic("ac", "update/accepted"), ac_doc(version, setPoint=17))
+    assert state.get("ac")["setPoint"] == 17
+
+
+def test_recreated_shadow_is_accepted_after_reset() -> None:
+    state = versioned()
+    fresh = load_shadow("ac")
+    fresh["version"] = 1
+    with pytest.raises(StaleShadow):
+        state.apply(topic("ac", "get/accepted"), fresh)
+    state.reset_versions()
+    assert state.apply(topic("ac", "get/accepted"), fresh) == "ac"
