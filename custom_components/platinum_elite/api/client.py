@@ -316,7 +316,7 @@ class PlatinumEliteClient:
         creds.serial = serial
         return creds
 
-    async def list_tablets(self, wait: float = REQUEST_TIMEOUT) -> list[Any]:
+    async def list_tablets(self, wait: float = REQUEST_TIMEOUT) -> list[str]:
         """Return the thing names of the tablets paired to this identity."""
         try:
             _, reply = await self._request(
@@ -327,9 +327,12 @@ class PlatinumEliteClient:
             )
         except TimeoutError as err:
             raise PlatinumEliteError("Timed out listing tablets") from err
-        # A malformed reply must not read as "paired to nothing".
+        # A malformed reply must not read as "paired to nothing", so every
+        # entry has to be a thing name (docs/protocol.md: {"tablets": [...]}).
         tablets = reply.get("tablets") if isinstance(reply, dict) else None
-        if not isinstance(tablets, list):
+        if not isinstance(tablets, list) or not all(
+            is_valid_thing_name(t) for t in tablets
+        ):
             raise PlatinumEliteError("Unexpected tablet list reply")
         return tablets
 

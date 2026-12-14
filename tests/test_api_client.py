@@ -207,7 +207,18 @@ def test_topic_builders_refuse_unsafe_values(build: Any) -> None:
         build()
 
 
-@pytest.mark.parametrize("reply", ["text", {}, {"tablets": "x"}, {"other": []}])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "text",
+        {},
+        {"tablets": "x"},
+        {"other": []},
+        {"tablets": [{"thingName": "tablet_1_2"}]},
+        {"tablets": ["tablet_1_2", None]},
+        {"tablets": ["tablet/#"]},
+    ],
+)
 async def test_list_tablets_rejects_malformed_reply(reply: Any) -> None:
     client = pairing_client(reply)
     with pytest.raises(PlatinumEliteError):

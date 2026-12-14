@@ -4,6 +4,7 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiomqtt
 import pytest
 from botocore.exceptions import ClientError
 
@@ -13,6 +14,7 @@ from custom_components.platinum_elite.api import (
     Credentials,
     PlatinumEliteConnection,
     PlatinumEliteError,
+    SubscriptionRefused,
 )
 from custom_components.platinum_elite.api.const import SHADOW_NAMES, shadow_topic
 
@@ -37,7 +39,12 @@ class FakeClient:
         # Script "removed": not listed, and the broker drops us on the first
         # shadow request. "dropped": listed, but dropped the same way.
         # "unlisted": not listed, yet the tablet answers normally.
-        if self.outcome in ("removed", "unlisted"):
+        if self.outcome in (
+            "removed",
+            "unlisted",
+            "refused_removed",
+            "refresh_raises_removed",
+        ):
             self.list_tablets = AsyncMock(return_value=[])
         elif self.outcome == "removed_other_kept":
             # The identity is still paired to a different tablet.
@@ -53,6 +60,8 @@ class FakeClient:
         FakeClient.instances.append(self)
 
     async def _reply_with_snapshots(self) -> None:
+        if self.answers == "refresh_raises_removed":
+            raise aiomqtt.MqttError("Disconnected during publish")
         if self.answers in (
             "removed",
             "removed_other_kept",
@@ -77,6 +86,8 @@ class FakeClient:
 
     async def subscribe_shadows(self, handler: Any, **kwargs: Any) -> None:
         self.handler = handler
+        if self.outcome in ("refused_removed", "refused_listed"):
+            raise SubscriptionRefused("refused")
 
     async def wait_closed(self) -> None:
         await self.closed.wait()
@@ -337,5 +348,28 @@ async def test_unpair_of_another_tablet_on_shared_identity_is_ignored() -> None:
     FakeClient.instances[0].on_unpair({"tabletName": "tablet_99999_1"})
     await asyncio.sleep(0.02)
     assert conn.available
+    cb.unpair.assert_not_called()
+    await conn.stop()
+
+
+@pytest.mark.parametrize("outcome", ["refused_removed", "refresh_raises_removed"])
+async def test_unlisted_and_failing_during_setup_is_removal(outcome: str) -> None:
+    FakeClient.script = [outcome]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: cb.unpair.called)
+    await asyncio.sleep(0.05)
+    assert len(FakeClient.instances) == 1
+    assert FakeClient.instances[0].disconnected
+    cb.available.assert_not_called()
+    await conn.stop()
+
+
+async def test_refused_subscription_while_listed_is_retried() -> None:
+    FakeClient.script = ["refused_listed"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    assert len(FakeClient.instances) == 2
     cb.unpair.assert_not_called()
     await conn.stop()
