@@ -465,3 +465,55 @@ async def test_recovery_is_cancelled_when_session_ends() -> None:
     await conn.stop()
     assert task.cancelled()
     assert not conn._recovering and not conn._pending
+
+
+# -- versions (finding 4) -----------------------------------------------------
+
+
+async def test_update_overtaking_initial_snapshot_triggers_refetch() -> None:
+    """An update newer than the initial snapshot makes us fetch it again."""
+    FakeClient.script = ["silent"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: FakeClient.instances and FakeClient.instances[0].handler)
+    client = FakeClient.instances[0]
+    for name in SHADOW_NAMES:
+        if name != "ac":
+            client.handler(shadow_topic(THING, name, "get/accepted"), load_shadow(name))
+    ac = load_shadow("ac")
+    update = {"state": {"reported": {"setPoint": 19}}, "version": ac["version"] + 1}
+    client.handler(shadow_topic(THING, "ac", "update/accepted"), update)
+    # The snapshot was taken before that update.
+    client.handler(shadow_topic(THING, "ac", "get/accepted"), ac)
+    await wait_for(lambda: client.request_shadow.await_count == 1)
+    client.request_shadow.assert_awaited_once_with("ac")
+    assert not conn.available
+    assert conn.state.get("ac")["setPoint"] == 19
+
+    newer = load_shadow("ac")
+    newer["version"] = ac["version"] + 1
+    newer["state"]["reported"]["setPoint"] = 19
+    client.handler(shadow_topic(THING, "ac", "get/accepted"), newer)
+    await wait_for(lambda: conn.available)
+    assert conn.state.get("ac")["setPoint"] == 19
+    await conn.stop()
+
+
+async def test_versions_reset_on_reconnect() -> None:
+    """A shadow recreated in the cloud starts at version 1 again."""
+    FakeClient.script = [None, "silent"]
+    conn, cb, first = await connected()
+    first.closed.set()
+    await wait_for(lambda: len(FakeClient.instances) == 2)
+    second = FakeClient.instances[1]
+    await wait_for(lambda: second.handler is not None)
+    for name in SHADOW_NAMES:
+        doc = load_shadow(name)
+        if name == "ac":
+            doc["version"] = 1
+            doc["state"]["reported"]["setPoint"] = 18
+        second.handler(shadow_topic(THING, name, "get/accepted"), doc)
+    await wait_for(lambda: conn.available)
+    assert conn.state.get("ac")["setPoint"] == 18
+    second.request_shadow.assert_not_awaited()
+    await conn.stop()

@@ -16,7 +16,13 @@ from botocore.exceptions import ClientError
 
 from .client import Credentials, PlatinumEliteClient
 from .const import REQUEST_TIMEOUT, SHADOW_NAMES
-from .exceptions import AuthError, CannotConnect, InvalidShadow, PlatinumEliteError
+from .exceptions import (
+    AuthError,
+    CannotConnect,
+    InvalidShadow,
+    PlatinumEliteError,
+    StaleShadow,
+)
 from .models import validate_reported
 from .state import ShadowState, parse_shadow_topic
 
@@ -169,6 +175,14 @@ class PlatinumEliteConnection:
         is_get = parsed is not None and parsed[1] == "get/accepted"
         try:
             name = self.state.apply(topic, payload, validate=validate_reported)
+        except StaleShadow as err:
+            # A snapshot taken before an update we already applied. If we
+            # still need a full copy of this shadow, ask for a newer one.
+            _LOGGER.debug("Ignoring outdated %s snapshot", err.name)
+            self._resolve(err.name, ok=False)
+            if err.name not in self._fresh:
+                self._mark_stale(err.name)
+            return
         except InvalidShadow as err:
             _LOGGER.warning(
                 "Ignoring invalid %s data from the tablet (%s); re-fetching it",
@@ -285,6 +299,7 @@ class PlatinumEliteConnection:
         self._fresh_ready.clear()
         self._established = False
         self._session_failed.clear()
+        self.state.reset_versions()
         try:
             await client.connect()
             self._client = client

@@ -23,6 +23,14 @@ class SubscriptionRefused(CannotConnect):
     """The broker refused a subscription (not authorised for that topic)."""
 
 
+class StaleShadow(PlatinumEliteError):
+    """A full shadow document older than data already received."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"Outdated {name} shadow document")
+        self.name = name
+
+
 class InvalidShadow(PlatinumEliteError):
     """A shadow message would leave the cache with data that does not parse."""
 
