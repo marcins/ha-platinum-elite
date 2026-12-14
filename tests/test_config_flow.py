@@ -27,7 +27,12 @@ class FakeClient:
     pair_error: Exception | None = None
     connect_error: Exception | None = None
     rejected_users: set[str] = set()
+    # Tablets each identity is paired with; other identities see ``tablets``.
+    paired: dict[str, list[str]] = {}
     tablets: list[Any] = [THING]
+    list_error: Exception | None = None
+    unpair_works = True
+    unpairs: list[tuple[str, str]] = []
     system_serial: Any = int(SERIAL)
     instances: list[FakeClient] = []
 
@@ -51,10 +56,25 @@ class FakeClient:
         self.credentials.thing_name = THING
         self.credentials.serial = SERIAL
         self.credentials.identity_id = "ap-southeast-2:new"
+        self._record_pairing()
         return self.credentials
 
-    async def list_tablets(self) -> list[Any]:
-        return FakeClient.tablets
+    def _record_pairing(self) -> None:
+        things = FakeClient.paired.setdefault(self.credentials.username, [])
+        if self.credentials.thing_name not in things:
+            things.append(self.credentials.thing_name)
+
+    async def list_tablets(self, wait: float = 10.0) -> list[Any]:
+        if FakeClient.list_error:
+            raise FakeClient.list_error
+        return list(
+            FakeClient.paired.get(self.credentials.username, FakeClient.tablets)
+        )
+
+    async def unpair(self, thing: str) -> None:
+        FakeClient.unpairs.append((self.credentials.username, thing))
+        if FakeClient.unpair_works:
+            FakeClient.paired.get(self.credentials.username, []).remove(thing)
 
     async def get_shadow(self, name: str) -> dict[str, Any]:
         assert name == "system"
@@ -78,9 +98,14 @@ def patches():
     FakeClient.connect_error = None
     FakeClient.rejected_users = set()
     FakeClient.tablets = [THING]
+    FakeClient.paired = {"user_new": [], "user_1": [THING]}
+    FakeClient.list_error = None
+    FakeClient.unpair_works = True
+    FakeClient.unpairs = []
     FakeClient.system_serial = int(SERIAL)
     FakeClient.instances = []
     with (
+        patch("custom_components.platinum_elite.config_flow.UNPAIR_CHECK_DELAY", 0),
         patch(
             "custom_components.platinum_elite.config_flow.PlatinumEliteClient",
             FakeClient,
@@ -319,6 +344,7 @@ async def wrong_tablet_pair(self: FakeClient, code: str) -> Any:
     self.credentials.thing_name = "tablet_99999_1"
     self.credentials.serial = "99999"
     self.credentials.identity_id = "ap-southeast-2:other"
+    self._record_pairing()
     return self.credentials
 
 
@@ -388,3 +414,129 @@ async def test_second_tablet_paired_with_its_own_identity(
     assert result["data"]["username"] == "user_new"
     assert result["data"]["serial"] == SERIAL
     patches.assert_called_once()
+
+
+# -- pairings Home Assistant cannot use (finding 6) --------------------------
+
+
+async def pair_configured_tablet(hass: HomeAssistant, entry: MockConfigEntry) -> Any:
+    entry.add_to_hass(hass)
+    flow_id = await start(hass, "pair")
+    return await hass.config_entries.flow.async_configure(flow_id, {"code": "123456"})
+
+
+async def test_duplicate_pairing_is_undone(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    result = await pair_configured_tablet(hass, mock_entry)
+    assert result["reason"] == "already_configured"
+    assert FakeClient.unpairs == [("user_new", THING)]
+    # The configured entry's own pairing is untouched.
+    assert FakeClient.paired["user_1"] == [THING]
+    assert mock_entry.data["username"] == "user_1"
+
+
+async def unpair_then_offline(self: FakeClient, thing: str) -> None:
+    FakeClient.unpairs.append((self.credentials.username, thing))
+    FakeClient.list_error = CannotConnect("x")
+
+
+@pytest.mark.parametrize("failure", ["still_listed", "list_error"])
+async def test_duplicate_pairing_undo_failure_asks_user(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, failure: str
+) -> None:
+    FakeClient.unpair_works = False
+    unpair = unpair_then_offline if failure == "list_error" else FakeClient.unpair
+    with patch.object(FakeClient, "unpair", unpair):
+        result = await pair_configured_tablet(hass, mock_entry)
+    assert result["reason"] == "already_configured_cleanup"
+    assert FakeClient.unpairs == [("user_new", THING)]
+
+
+async def test_wrong_device_reauth_undoes_new_pairing(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    old_data = dict(mock_entry.data)
+    result = await mock_entry.start_reauth_flow(hass)
+    with patch.object(FakeClient, "pair", wrong_tablet_pair):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "654321"}
+        )
+    assert result["reason"] == "wrong_device"
+    # The existing identity's new pairing is removed; its own one is kept.
+    assert FakeClient.unpairs == [("user_1", "tablet_99999_1")]
+    assert FakeClient.paired["user_1"] == [THING]
+    assert dict(mock_entry.data) == old_data
+
+
+async def test_wrong_device_reauth_keeps_existing_pairing(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    FakeClient.paired["user_1"] = [THING, "tablet_99999_1"]
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reauth_flow(hass)
+    with patch.object(FakeClient, "pair", wrong_tablet_pair):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "654321"}
+        )
+    assert result["reason"] == "wrong_device"
+    assert FakeClient.unpairs == []
+    assert FakeClient.paired["user_1"] == [THING, "tablet_99999_1"]
+
+
+async def test_wrong_device_reauth_unknown_history_asks_user(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    FakeClient.list_error = CannotConnect("x")
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reauth_flow(hass)
+    with patch.object(FakeClient, "pair", wrong_tablet_pair):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "654321"}
+        )
+    assert result["reason"] == "wrong_device_cleanup"
+    assert FakeClient.unpairs == []
+
+
+async def test_wrong_device_with_replacement_identity_is_undone(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    FakeClient.rejected_users = {"user_1"}
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reauth_flow(hass)
+    with patch.object(FakeClient, "pair", wrong_tablet_pair):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "654321"}
+        )
+    assert result["reason"] == "wrong_device"
+    assert FakeClient.unpairs == [("user_new", "tablet_99999_1")]
+    assert mock_entry.data["username"] == "user_1"
+
+
+async def test_overlapping_imports_sharing_identity(hass: HomeAssistant) -> None:
+    """The second import rechecks the identity after its network round trip."""
+    other = {**CREDS, "thing_name": "tablet_99999_1", "serial": "99999"}
+    first = await start(hass, "import")
+    second = await start(hass, "import")
+    real_list = FakeClient.list_tablets
+
+    async def list_then_first_finishes(self: FakeClient, wait: float = 10.0):
+        tablets = await real_list(self, wait)
+        if self.credentials.serial == "99999":
+            FakeClient.system_serial = int(SERIAL)
+            done = await hass.config_entries.flow.async_configure(
+                first, {"credentials": json.dumps(CREDS)}
+            )
+            assert done["type"] is FlowResultType.CREATE_ENTRY
+            FakeClient.system_serial = 99999
+        return tablets
+
+    FakeClient.tablets = [THING, "tablet_99999_1"]
+    FakeClient.system_serial = 99999
+    with patch.object(FakeClient, "list_tablets", list_then_first_finishes):
+        result = await hass.config_entries.flow.async_configure(
+            second, {"credentials": json.dumps(other)}
+        )
+    assert result["errors"] == {"base": "identity_in_use"}
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1

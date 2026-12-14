@@ -31,6 +31,7 @@ SHADOW_NAMES = ("system", "zones", "ac", "timers")
 
 TOPIC_PAIR = "ada/mobile/pair"
 TOPIC_TABLET = "ada/mobile/tablet"
+TOPIC_UNPAIR = "ada/mobile/device/unpair"
 
 DEVICE_INFO = {
     "name": "Home Assistant",

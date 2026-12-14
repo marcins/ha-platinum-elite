@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -51,6 +52,17 @@ def _serial_matches(system: dict[str, Any], credentials: Credentials) -> bool:
     return serial is not None and str(serial) == credentials.serial
 
 
+UNPAIR_CHECKS = 3
+UNPAIR_CHECK_DELAY = 1.0
+
+
+async def _tablets_or_none(client: PlatinumEliteClient) -> list[str] | None:
+    try:
+        return await client.list_tablets(wait=5.0)
+    except PlatinumEliteError:
+        return None
+
+
 class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Platinum Elite."""
 
@@ -58,6 +70,10 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._user: tuple[str, str] | None = None
+        # Whether the last successful pairing added an association that was
+        # not there before (so it is ours to undo if the flow then aborts),
+        # or None when that could not be established.
+        self._new_association: bool | None = None
 
     def _client(self, credentials: Credentials) -> PlatinumEliteClient:
         return PlatinumEliteClient(
@@ -70,13 +86,66 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
         self, code: str, credentials: Credentials | None = None
     ) -> Credentials:
         """Pair using ``credentials`` or a Cognito user created once per flow."""
+        fresh = credentials is None
         if credentials is None:
             if self._user is None:
                 self._user = await create_user()
             credentials = Credentials(*self._user)
         async with self._client(credentials) as client:
+            before = await _tablets_or_none(client)
             await client.pair(code)
+        if fresh:
+            # A user created in this flow has no earlier pairings.
+            self._new_association = True
+        elif before is not None:
+            self._new_association = credentials.thing_name not in before
+        else:
+            self._new_association = None
         return credentials
+
+    async def _async_undo_pairing(self, credentials: Credentials) -> bool:
+        """Remove a pairing this flow just made; True once it is gone.
+
+        The tablet sends no reply to an unpair request, so success means the
+        tablet list no longer names it.
+        """
+        thing = credentials.thing_name
+        if not thing:
+            return False
+        try:
+            async with self._client(credentials) as client:
+                await client.unpair(thing)
+                for _ in range(UNPAIR_CHECKS):
+                    await asyncio.sleep(UNPAIR_CHECK_DELAY)
+                    if thing not in await client.list_tablets(wait=5.0):
+                        return True
+        except Exception as err:  # best effort; the abort message covers it
+            _LOGGER.warning("Could not remove the extra pairing: %s", err)
+            return False
+        _LOGGER.warning("The tablet still lists the extra pairing")
+        return False
+
+    async def _async_abort_after_pair(
+        self, credentials: Credentials, reason: str
+    ) -> ConfigFlowResult:
+        """Abort after a successful pairing that Home Assistant cannot use.
+
+        The tablet now lists a pairing that no entry will use. Undo it when
+        this flow made it; when that fails, or it is unclear whether this
+        flow made it, tell the user to check the tablet. A pairing that was
+        already there is left alone.
+        """
+        if self._new_association is False:
+            return self.async_abort(reason=reason)
+        if self._new_association and await self._async_undo_pairing(credentials):
+            return self.async_abort(reason=reason)
+        return self.async_abort(reason=f"{reason}_cleanup")
+
+    def _serial_configured(self, serial: str | None) -> bool:
+        return any(
+            entry.unique_id == serial
+            for entry in self._async_current_entries(include_ignore=True)
+        )
 
     async def _async_reauth_pair(self, code: str, existing: Credentials) -> Credentials:
         """Re-pair with the stored identity, or a fresh one if it was rejected.
@@ -134,6 +203,10 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                 except Exception as err:
                     errors["base"] = self._pair_error(err)
                 else:
+                    if self._serial_configured(credentials.serial):
+                        return await self._async_abort_after_pair(
+                            credentials, "already_configured"
+                        )
                     return await self._async_create(credentials)
         return self.async_show_form(
             step_id="pair", data_schema=PAIR_SCHEMA, errors=errors
@@ -173,6 +246,9 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                 else:
                     if system is None or not _serial_matches(system, credentials):
                         errors["base"] = "tablet_not_found"
+                    elif self._identity_in_use(credentials.username):
+                        # Another flow may have added it while we were waiting.
+                        errors["base"] = "identity_in_use"
                     else:
                         return await self._async_create(credentials)
         return self.async_show_form(
@@ -244,8 +320,10 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
                 except Exception as err:
                     errors["base"] = self._pair_error(err)
                 else:
-                    await self.async_set_unique_id(credentials.serial)
-                    self._abort_if_unique_id_mismatch(reason="wrong_device")
+                    if credentials.serial != entry.unique_id:
+                        return await self._async_abort_after_pair(
+                            credentials, "wrong_device"
+                        )
                     return self.async_update_reload_and_abort(
                         entry, data_updates=credentials.to_dict()
                     )

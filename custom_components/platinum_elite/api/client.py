@@ -22,6 +22,7 @@ from .const import (
     SHADOW_NAMES,
     TOPIC_PAIR,
     TOPIC_TABLET,
+    TOPIC_UNPAIR,
     is_valid_serial,
     is_valid_thing_name,
     log_username,
@@ -346,6 +347,15 @@ class PlatinumEliteClient:
         ):
             raise PlatinumEliteError("Unexpected tablet list reply")
         return tablets
+
+    async def unpair(self, thing_name: str) -> None:
+        """Remove this identity's pairing with a tablet (docs/protocol.md §5).
+
+        The vendor sends no reply, so this only confirms the request was sent.
+        """
+        if not is_valid_thing_name(thing_name):
+            raise PlatinumEliteError("Not a valid tablet thing name")
+        await self.publish(TOPIC_UNPAIR, {"tabletThing": thing_name})
 
     def _thing(self) -> str:
         if not self.credentials.thing_name:
