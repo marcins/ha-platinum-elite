@@ -124,7 +124,7 @@ async def cmd_watch(args: argparse.Namespace) -> None:
     ):
         client.add_handler("#", _print_message)
         await client.subscribe(mobile_wildcard_topic(creds.username))
-        await client.subscribe_shadows(lambda *_: None)
+        await client.subscribe_shadows(lambda *_: None, include_documents=True)
         print("Watching; Ctrl-C to stop.", flush=True)
         await asyncio.Event().wait()
 

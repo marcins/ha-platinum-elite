@@ -30,7 +30,12 @@ from .const import (
     tablet_response_topic,
     unpair_topic,
 )
-from .exceptions import CannotConnect, PairingError, PlatinumEliteError
+from .exceptions import (
+    CannotConnect,
+    PairingError,
+    PlatinumEliteError,
+    SubscriptionRefused,
+)
 from .mqtt import build_mqtt_client
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +43,16 @@ _LOGGER = logging.getLogger(__name__)
 MessageCallback = Callable[[str, Any], None]
 
 _PAIR_PREFIX = f"{TOPIC_PAIR}/"
+
+
+def _is_refusal(code: Any) -> bool:
+    if isinstance(code, int):
+        return code >= 0x80
+    is_failure = getattr(code, "is_failure", None)
+    if isinstance(is_failure, bool):
+        return is_failure
+    value = getattr(code, "value", None)
+    return not isinstance(value, int) or value >= 0x80
 
 
 def _loggable(topic: str, body: str | bytes) -> tuple[str, str | bytes]:
@@ -209,7 +224,13 @@ class PlatinumEliteClient:
         if topic in self._subscribed:
             return
         _LOGGER.debug("Subscribe %s", _loggable(topic, "")[0])
-        await self._client.subscribe(topic)
+        granted = await self._client.subscribe(topic)
+        # aiomqtt reports a refusal in the SUBACK instead of raising: 0x80
+        # under MQTT 3.1.1, or a failure reason code under MQTT 5.
+        if not granted or any(_is_refusal(code) for code in granted):
+            raise SubscriptionRefused(
+                f"Broker refused subscription to {_loggable(topic, '')[0]}"
+            )
         self._subscribed.add(topic)
 
     def add_handler(
@@ -341,6 +362,7 @@ class PlatinumEliteClient:
         names: tuple[str, ...] = SHADOW_NAMES,
         *,
         request_initial: bool = True,
+        include_documents: bool = False,
     ) -> Callable[[], None]:
         """Subscribe to all shadow topics; callback(topic, payload) per message.
 
@@ -349,7 +371,9 @@ class PlatinumEliteClient:
         thing = self._thing()
         removers = []
         for name in names:
-            for topic in shadow_topics(thing, name):
+            for topic in shadow_topics(
+                thing, name, include_documents=include_documents
+            ):
                 removers.append(self.add_handler(topic, callback))
                 await self.subscribe(topic)
         if request_initial:

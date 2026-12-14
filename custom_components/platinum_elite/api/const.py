@@ -105,14 +105,15 @@ def shadow_topic(thing: str, name: str, suffix: str) -> str:
     return f"$aws/things/{_thing(thing)}/shadow/name/{name}/{suffix}"
 
 
-def shadow_topics(thing: str, name: str) -> list[str]:
-    """The response/notification topics we subscribe to for one shadow."""
-    return [
-        shadow_topic(thing, name, suffix)
-        for suffix in (
-            "get/accepted",
-            "get/rejected",
-            "update/accepted",
-            "update/documents",
-        )
-    ]
+def shadow_topics(
+    thing: str, name: str, *, include_documents: bool = False
+) -> list[str]:
+    """The response/notification topics we subscribe to for one shadow.
+
+    ``update/documents`` (full before/after documents) is only useful for
+    inspecting traffic, so the integration leaves it out.
+    """
+    suffixes = ["get/accepted", "get/rejected", "update/accepted"]
+    if include_documents:
+        suffixes.append("update/documents")
+    return [shadow_topic(thing, name, suffix) for suffix in suffixes]

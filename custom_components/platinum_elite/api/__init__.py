@@ -11,7 +11,13 @@ from .auth import (
 )
 from .client import Credentials, PlatinumEliteClient
 from .connection import PlatinumEliteConnection, is_terminal_auth_error
-from .exceptions import AuthError, CannotConnect, PairingError, PlatinumEliteError
+from .exceptions import (
+    AuthError,
+    CannotConnect,
+    PairingError,
+    PlatinumEliteError,
+    SubscriptionRefused,
+)
 from .models import AirCon, Favourite, System, Zone
 from .mqtt import build_mqtt_client, presign_iot_url
 from .state import ShadowState
@@ -31,6 +37,7 @@ __all__ = [
     "PairingError",
     "PlatinumEliteClient",
     "PlatinumEliteError",
+    "SubscriptionRefused",
     "authorize_device",
     "build_mqtt_client",
     "create_user",
