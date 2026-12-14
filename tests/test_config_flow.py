@@ -354,3 +354,37 @@ async def test_import_rejects_unsafe_identifiers(
     )
     assert result["errors"] == {"base": "invalid_credentials"}
     assert not FakeClient.instances
+
+
+async def test_import_refuses_identity_used_by_another_entry(
+    hass: HomeAssistant,
+) -> None:
+    # The same identity paired to a second tablet: sharing it would make the
+    # two entries' MQTT connections (same client ID) knock each other off.
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="99999",
+        data={**CREDS, "thing_name": "tablet_99999_1", "serial": "99999"},
+    ).add_to_hass(hass)
+    flow_id = await start(hass, "import")
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {"credentials": json.dumps(CREDS)}
+    )
+    assert result["errors"] == {"base": "identity_in_use"}
+    assert not FakeClient.instances
+
+
+async def test_second_tablet_paired_with_its_own_identity(
+    hass: HomeAssistant, patches
+) -> None:
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="99999",
+        data={**CREDS, "thing_name": "tablet_99999_1", "serial": "99999"},
+    ).add_to_hass(hass)
+    flow_id = await start(hass, "pair")
+    result = await hass.config_entries.flow.async_configure(flow_id, {"code": "123456"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["username"] == "user_new"
+    assert result["data"]["serial"] == SERIAL
+    patches.assert_called_once()

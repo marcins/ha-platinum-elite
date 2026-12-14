@@ -454,6 +454,17 @@ async def test_setup_auth_failure_starts_reauth(
     assert [f["context"]["source"] for f in flows] == ["reauth"]
 
 
+async def test_removed_while_offline_starts_reauth_at_setup(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
+) -> None:
+    FakeConnection.mode = "unpaired"
+    mock_entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(mock_entry.entry_id)
+    assert mock_entry.state is ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == ["reauth"]
+
+
 async def test_unpair_after_setup_starts_reauth(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_connection
 ) -> None:

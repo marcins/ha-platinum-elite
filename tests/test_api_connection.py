@@ -12,6 +12,7 @@ from custom_components.platinum_elite.api import (
     CannotConnect,
     Credentials,
     PlatinumEliteConnection,
+    PlatinumEliteError,
 )
 from custom_components.platinum_elite.api.const import SHADOW_NAMES, shadow_topic
 
@@ -33,11 +34,34 @@ class FakeClient:
         self.set_ac = AsyncMock()
         self.refresh = AsyncMock(side_effect=self._reply_with_snapshots)
         self.request_shadow = AsyncMock()
+        # Script "removed": not listed, and the broker drops us on the first
+        # shadow request. "dropped": listed, but dropped the same way.
+        # "unlisted": not listed, yet the tablet answers normally.
+        if self.outcome in ("removed", "unlisted"):
+            self.list_tablets = AsyncMock(return_value=[])
+        elif self.outcome == "removed_other_kept":
+            # The identity is still paired to a different tablet.
+            self.list_tablets = AsyncMock(return_value=["tablet_99999_1"])
+        elif self.outcome == "dropped_with_others":
+            self.list_tablets = AsyncMock(return_value=["tablet_99999_1", THING])
+        elif self.outcome == "list_fails":
+            self.list_tablets = AsyncMock(side_effect=PlatinumEliteError("timeout"))
+        else:
+            self.list_tablets = AsyncMock(return_value=[THING])
         # Script "silent": refresh() gets no reply. "partial": only the ac shadow.
         self.answers = self.outcome
         FakeClient.instances.append(self)
 
     async def _reply_with_snapshots(self) -> None:
+        if self.answers in (
+            "removed",
+            "removed_other_kept",
+            "dropped",
+            "dropped_with_others",
+            "list_fails",
+        ):
+            self.closed.set()
+            return
         if self.answers == "silent":
             return
         names = ("ac",) if self.answers == "partial" else SHADOW_NAMES
@@ -251,4 +275,67 @@ async def test_unpair_accepts_tablet_thing_key() -> None:
     await wait_for(lambda: conn.available)
     FakeClient.instances[0].on_unpair({"tabletThing": THING})
     await wait_for(lambda: cb.unpair.called)
+    await conn.stop()
+
+
+async def test_removed_while_offline_is_treated_as_unpair() -> None:
+    FakeClient.script = ["removed"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: cb.unpair.called)
+    await asyncio.sleep(0.05)
+    assert len(FakeClient.instances) == 1
+    assert FakeClient.instances[0].disconnected
+    cb.available.assert_not_called()
+    await conn.stop()
+
+
+async def test_unlisted_but_answering_tablet_is_kept() -> None:
+    # Just after pairing the vendor list may lag; the tablet answering wins.
+    FakeClient.script = ["unlisted"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    cb.unpair.assert_not_called()
+    await conn.stop()
+
+
+@pytest.mark.parametrize("outcome", ["dropped", "list_fails"])
+async def test_drop_without_unlisting_is_retried(outcome: str) -> None:
+    FakeClient.script = [outcome]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    assert len(FakeClient.instances) == 2
+    cb.unpair.assert_not_called()
+    await conn.stop()
+
+
+async def test_removed_from_this_tablet_but_paired_to_another() -> None:
+    FakeClient.script = ["removed_other_kept"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: cb.unpair.called)
+    assert len(FakeClient.instances) == 1
+    await conn.stop()
+
+
+async def test_listed_among_several_tablets_is_kept() -> None:
+    FakeClient.script = ["dropped_with_others"]
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    assert len(FakeClient.instances) == 2
+    cb.unpair.assert_not_called()
+    await conn.stop()
+
+
+async def test_unpair_of_another_tablet_on_shared_identity_is_ignored() -> None:
+    conn, cb = make()
+    conn.start()
+    await wait_for(lambda: conn.available)
+    FakeClient.instances[0].on_unpair({"tabletName": "tablet_99999_1"})
+    await asyncio.sleep(0.02)
+    assert conn.available
+    cb.unpair.assert_not_called()
     await conn.stop()

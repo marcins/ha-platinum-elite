@@ -39,6 +39,7 @@
     },
     "error": {
       "cannot_connect": "Failed to connect to the Platinum Elite cloud.",
+      "identity_in_use": "Another Platinum Elite entry already uses these credentials. Each tablet needs its own; pair the tablet instead.",
       "invalid_auth": "The stored credentials were rejected.",
       "invalid_code": "The pairing code was not accepted. Check the code on the wall tablet.",
       "invalid_credentials": "The credentials must be JSON containing `username`, `password`, `thing_name` and `serial`.",

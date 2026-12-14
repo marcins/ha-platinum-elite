@@ -284,18 +284,22 @@ class PlatinumEliteClient:
         creds.serial = serial
         return creds
 
-    async def list_tablets(self) -> list[dict[str, Any]]:
-        """Return the tablets paired to this mobile identity."""
+    async def list_tablets(self, wait: float = REQUEST_TIMEOUT) -> list[Any]:
+        """Return the thing names of the tablets paired to this identity."""
         try:
             _, reply = await self._request(
                 TOPIC_TABLET,
                 {},
                 [tablet_response_topic(self.credentials.username)],
-                REQUEST_TIMEOUT,
+                wait,
             )
         except TimeoutError as err:
             raise PlatinumEliteError("Timed out listing tablets") from err
-        return list(reply.get("tablets", [])) if isinstance(reply, dict) else []
+        # A malformed reply must not read as "paired to nothing".
+        tablets = reply.get("tablets") if isinstance(reply, dict) else None
+        if not isinstance(tablets, list):
+            raise PlatinumEliteError("Unexpected tablet list reply")
+        return tablets
 
     def _thing(self) -> str:
         if not self.credentials.thing_name:

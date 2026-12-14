@@ -14,6 +14,7 @@ from custom_components.platinum_elite.api import (
     Credentials,
     PairingError,
     PlatinumEliteClient,
+    PlatinumEliteError,
 )
 from custom_components.platinum_elite.api.client import _loggable
 from custom_components.platinum_elite.api.const import (
@@ -199,3 +200,15 @@ async def test_pair_rejects_bad_replies(reply: Any) -> None:
 def test_topic_builders_refuse_unsafe_values(build: Any) -> None:
     with pytest.raises(ValueError):
         build()
+
+
+@pytest.mark.parametrize("reply", ["text", {}, {"tablets": "x"}, {"other": []}])
+async def test_list_tablets_rejects_malformed_reply(reply: Any) -> None:
+    client = pairing_client(reply)
+    with pytest.raises(PlatinumEliteError):
+        await client.list_tablets()
+
+
+async def test_list_tablets_returns_names() -> None:
+    client = pairing_client({"tablets": ["tablet_1_2"]})
+    assert await client.list_tablets() == ["tablet_1_2"]

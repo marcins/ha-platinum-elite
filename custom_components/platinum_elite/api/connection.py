@@ -15,7 +15,7 @@ from botocore.exceptions import ClientError
 
 from .client import Credentials, PlatinumEliteClient
 from .const import REQUEST_TIMEOUT, SHADOW_NAMES
-from .exceptions import AuthError, CannotConnect, InvalidShadow
+from .exceptions import AuthError, CannotConnect, InvalidShadow, PlatinumEliteError
 from .models import validate_reported
 from .state import ShadowState, parse_shadow_topic
 
@@ -26,6 +26,8 @@ BACKOFF_MAX = 300.0
 STABLE_AFTER = 60.0
 # How long a new session may take to receive every shadow before giving up.
 FRESH_TIMEOUT = REQUEST_TIMEOUT
+# The pairing check on connect is advisory, so it must not hold up setup.
+TABLET_LIST_TIMEOUT = 5.0
 
 # Cognito error codes that mean the stored credentials are no good any more.
 _TERMINAL_COGNITO_CODES = frozenset(
@@ -163,6 +165,15 @@ class PlatinumEliteConnection:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    async def _tablet_not_listed(self, client: PlatinumEliteClient) -> bool:
+        """True only when the vendor answers and our tablet is not listed."""
+        try:
+            tablets = await client.list_tablets(wait=TABLET_LIST_TIMEOUT)
+        except PlatinumEliteError as err:
+            _LOGGER.debug("Could not list paired tablets: %s", err)
+            return False
+        return self.credentials.thing_name not in tablets
+
     @staticmethod
     async def _refetch(client: PlatinumEliteClient, name: str) -> None:
         try:
@@ -203,6 +214,11 @@ class PlatinumEliteConnection:
         try:
             await client.connect()
             self._client = client
+            # The tablet's unpair message only reaches a running connection.
+            # If it removed us while we were offline, login still works but
+            # the broker drops the connection on the first shadow request.
+            # The vendor's tablet list tells us before that happens.
+            not_listed = await self._tablet_not_listed(client)
             await client.subscribe_shadows(self._handle_message, request_initial=False)
             await client.refresh()
             closed = asyncio.ensure_future(client.wait_closed())
@@ -214,6 +230,15 @@ class PlatinumEliteConnection:
                     timeout=FRESH_TIMEOUT,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
+                if not_listed and not fresh.done() and not unpaired.done():
+                    # Missing from the list and refused the tablet's state:
+                    # treat as removed. Either signal alone could be a lag
+                    # just after pairing or an ordinary dropout.
+                    _LOGGER.warning(
+                        "The tablet no longer lists this integration as paired"
+                    )
+                    self._unpaired.set()
+                    return
                 if not done:
                     raise CannotConnect(
                         "Timed out waiting for current state from the tablet"
@@ -256,7 +281,8 @@ class PlatinumEliteConnection:
             except Exception as err:
                 _LOGGER.warning("Connection error, will retry: %s", err)
             else:
-                _LOGGER.warning("Connection closed, will retry")
+                if not self._unpaired.is_set():
+                    _LOGGER.warning("Connection closed, will retry")
 
             if self._unpaired.is_set():
                 if self.on_unpair is not None:

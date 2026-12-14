@@ -151,6 +151,11 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
             except ValueError:
                 errors["base"] = "invalid_credentials"
             else:
+                if self._identity_in_use(credentials.username):
+                    errors["base"] = "identity_in_use"
+                    return self.async_show_form(
+                        step_id="import", data_schema=IMPORT_SCHEMA, errors=errors
+                    )
                 try:
                     async with self._client(credentials) as client:
                         tablets = await client.list_tablets()
@@ -175,6 +180,18 @@ class PlatinumEliteConfigFlow(ConfigFlow, domain=DOMAIN):
             # Never echo submitted credentials back into the form.
             data_schema=IMPORT_SCHEMA,
             errors=errors,
+        )
+
+    def _identity_in_use(self, username: str) -> bool:
+        """True if another entry already connects with this identity.
+
+        The MQTT client ID is derived from the username, and AWS IoT drops
+        an existing connection when another connects with the same ID, so two
+        entries sharing an identity would keep disconnecting each other.
+        """
+        return any(
+            entry.data.get("username") == username
+            for entry in self._async_current_entries(include_ignore=False)
         )
 
     @staticmethod

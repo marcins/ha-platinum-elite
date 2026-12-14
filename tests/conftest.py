@@ -49,7 +49,8 @@ class FakeConnection:
     """Stand-in for PlatinumEliteConnection that replays the fixture shadows."""
 
     instance: FakeConnection | None = None
-    # "ok" feeds the fixtures, "silent" never delivers state, "auth" fails login.
+    # "ok" feeds the fixtures, "silent" never delivers state, "auth" fails
+    # login, "unpaired" reports removal before any state arrives.
     mode = "ok"
 
     def __init__(self, session: Any, credentials: Any, **kwargs: Any) -> None:
@@ -73,6 +74,11 @@ class FakeConnection:
         if self.mode == "auth":
             assert self.on_auth_error
             self.on_auth_error(AuthError("bad password"))
+            return
+        if self.mode == "unpaired":
+            # The tablet removed us while Home Assistant was offline.
+            assert self.on_unpair
+            self.on_unpair()
             return
         for name in SHADOW_NAMES:
             self.push(name, load_reported(name), topic_suffix="get/accepted")
