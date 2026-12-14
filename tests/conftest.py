@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -50,7 +51,8 @@ class FakeConnection:
 
     instance: FakeConnection | None = None
     # "ok" feeds the fixtures, "silent" never delivers state, "auth" fails
-    # login, "unpaired" reports removal before any state arrives.
+    # login, "unpaired" reports removal before any state arrives,
+    # "zones_late" sends a partial zone update before the zones snapshot.
     mode = "ok"
 
     def __init__(self, session: Any, credentials: Any, **kwargs: Any) -> None:
@@ -79,6 +81,20 @@ class FakeConnection:
             # The tablet removed us while Home Assistant was offline.
             assert self.on_unpair
             self.on_unpair()
+            return
+        if self.mode == "zones_late":
+            # A partial zone update arrives before the zones snapshot, which
+            # only comes once setup is already waiting.
+            for name in SHADOW_NAMES:
+                if name != "zones":
+                    self.push(name, load_reported(name), topic_suffix="get/accepted")
+            self.push("zones", {"zone-1": {"temperature": 21.5}})
+
+            def late() -> None:
+                self.push("zones", load_reported("zones"), topic_suffix="get/accepted")
+                self.set_available(True)
+
+            asyncio.get_running_loop().call_later(0.05, late)
             return
         for name in SHADOW_NAMES:
             self.push(name, load_reported(name), topic_suffix="get/accepted")
