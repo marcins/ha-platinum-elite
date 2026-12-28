@@ -10,7 +10,7 @@ dependencies = []
 dev = [
     # Home Assistant's own test harness; its version is the homeassistant
     # version it pins. The dev server and tests share it.
-    "pytest-homeassistant==2026.12.2",
+    "pytest-homeassistant==2026.12.3",
     "aiomqtt>=2.5.1",
     "pycognito>=2024.5.1",
     "ruff>=0.14",
